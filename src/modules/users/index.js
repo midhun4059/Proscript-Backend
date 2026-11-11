@@ -18,3 +18,14 @@ export { User } from "./user.schema.js";
 
 // Routes
 // export { userRouter } from './user.routes.js';
+
+
+
+export { User } from "./user.schema.js";
+
+export {
+  createInitialAdmin,
+  createUser,
+} from "./user.service.js";
+
+export { userRouter } from "./user.routes.js";

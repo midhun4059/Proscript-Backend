@@ -59,6 +59,7 @@ const env = {
   accessTokenExpiry: process.env.ACCESS_TOKEN_EXPIRY || "15m",
   refreshTokenExpiry: process.env.REFRESH_TOKEN_EXPIRY || "7d",
   corsOrigin: process.env.CORS_ORIGIN || "*",
+  bootstrapSecret: process.env.BOOTSTRAP_SECRET || "",
 };
 
 export { env };

@@ -34,9 +34,15 @@ async function upsertDefaultRole(roleName) {
   );
 }
 
+
+async function findRoleById(roleId) {
+  return Role.findById(roleId);
+}
+
 export {
   findRoleByName,
   createRole,
   findRolesByNames,
   upsertDefaultRole,
+  findRoleById,
 };
