@@ -32,7 +32,7 @@ export {
 export { authRouter } from "./auth.routes.js";
 
 // Schema
-export { RefreshToken } from "./refreshToken.schema.js";
+export { RefreshToken } from "./refreshToken.model.js";
 
 // Validation
 export { loginValidation } from "./auth.validation.js";

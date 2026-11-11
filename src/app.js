@@ -32,7 +32,7 @@ app.get("/health", (request, response) => {
   });
 });
 
-app.use("/api/auth", authRouter);
+app.use("/api/v1/auth", authRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

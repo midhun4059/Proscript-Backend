@@ -1,3 +1,4 @@
+
 import { Role } from "./role.schema.js";
 
 async function findRoleByName(roleName) {
@@ -9,7 +10,33 @@ async function createRole(roleData) {
 }
 
 async function findRolesByNames(roleNames) {
-  return Role.find({ roleName: { $in: roleNames } });
+  return Role.find({
+    roleName: { $in: roleNames },
+  });
 }
 
-export { findRoleByName, createRole, findRolesByNames };
+async function upsertDefaultRole(roleName) {
+  return Role.findOneAndUpdate(
+    { roleName },
+    {
+      $setOnInsert: {
+        roleName,
+        description: `Default ${roleName} role`,
+        isSystem: true,
+        isActive: true,
+        defaultPageModuleId: null,
+      },
+    },
+    {
+      upsert: true,
+      new: true,
+    }
+  );
+}
+
+export {
+  findRoleByName,
+  createRole,
+  findRolesByNames,
+  upsertDefaultRole,
+};

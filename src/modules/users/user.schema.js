@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 const userSchema = new mongoose.Schema(
@@ -7,6 +8,7 @@ const userSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+
     email: {
       type: String,
       required: true,
@@ -14,20 +16,24 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+
     passwordHash: {
       type: String,
       required: true,
       select: false,
     },
+
     roleId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Role",
       required: true,
     },
+
     isActive: {
       type: Boolean,
       default: true,
     },
+
     lastLogin: {
       type: Date,
       default: null,
@@ -35,16 +41,10 @@ const userSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-  },
+  }
 );
 
-userSchema.set("toJSON", {
-  transform(document, returnedObject) {
-    delete returnedObject.passwordHash;
-    delete returnedObject.__v;
-    return returnedObject;
-  },
-});
+userSchema.index({ email: 1 }, { unique: true });
 
 const User = mongoose.model("User", userSchema);
 

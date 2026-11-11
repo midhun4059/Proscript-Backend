@@ -1,5 +1,5 @@
 import { User } from "../users/user.schema.js";
-import { RefreshToken } from "./refreshToken.schema.js";
+import { RefreshToken } from "./refreshToken.model.js";
 
 function findUserByEmail(email) {
   return User.findOne({ email }).populate(
@@ -51,6 +51,29 @@ async function revokeAllUserRefreshTokens(userId) {
   );
 }
 
+
+async function consumeRefreshTokenSession(tokenId, tokenHash) {
+  const session = await RefreshToken.findOneAndUpdate(
+    {
+      tokenId,
+      tokenHash,
+      revokedAt: null,
+      expiresAt: { $gt: new Date() },
+    },
+    {
+      $set: {
+        revokedAt: new Date(),
+      },
+    },
+    {
+      new: false,
+    }
+  ).select("+tokenHash");
+
+  return session;
+}
+
+
 export {
   findUserByEmail,
   findUserByEmailWithPassword,
@@ -59,5 +82,6 @@ export {
   createRefreshTokenSession,
   findRefreshTokenSessionByTokenId,
   revokeRefreshTokenSession,
+  consumeRefreshTokenSession,
   revokeAllUserRefreshTokens,
 };

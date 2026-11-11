@@ -7,7 +7,7 @@ function extractAccessToken(request) {
     return authorizationHeader.slice(7);
   }
 
-  return request.cookies?.accessToken || null;
+  return null;
 }
 
 function authenticate(request, response, next) {

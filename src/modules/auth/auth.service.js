@@ -16,6 +16,7 @@ import {
   createRefreshTokenSession,
   findRefreshTokenSessionByTokenId,
   revokeRefreshTokenSession,
+  consumeRefreshTokenSession,
 } from "./auth.repository.js";
 
 function toMs(expiryValue) {
@@ -96,35 +97,43 @@ async function login({ email, password }) {
   };
 }
 
+
 async function refreshToken({ refreshToken }) {
   if (!refreshToken) {
     throw new ApiError(401, "Refresh token is required");
   }
 
   let decodedToken;
+
   try {
     decodedToken = verifyRefreshToken(refreshToken);
   } catch (error) {
     throw new ApiError(401, "Invalid refresh token");
   }
 
-  const session = await findRefreshTokenSessionByTokenId(decodedToken.jti);
-  if (!session || session.revokedAt) {
-    throw new ApiError(401, "Refresh token has been revoked");
+  // Atomically consume the existing refresh-token session
+  const consumedSession = await consumeRefreshTokenSession(
+    decodedToken.jti,
+    hashToken(refreshToken)
+  );
+
+  if (!consumedSession) {
+    throw new ApiError(
+      401,
+      "Refresh token is invalid, expired, or already used"
+    );
   }
 
-  if (session.tokenHash !== hashToken(refreshToken)) {
-    throw new ApiError(401, "Refresh token mismatch");
-  }
-
+  // Find the user associated with this refresh token
   const user = await findUserById(decodedToken.sub);
+
   if (!user || !user.isActive) {
     throw new ApiError(401, "User is not available");
   }
 
-  await revokeRefreshTokenSession(session.tokenId);
-
+  // Generate the next token pair
   const nextTokenId = generateTokenId();
+
   const nextAccessToken = generateAccessToken({
     sub: user._id.toString(),
     email: user.email,
@@ -132,16 +141,20 @@ async function refreshToken({ refreshToken }) {
     roleName: user.roleId?.roleName || null,
     fullName: user.fullName,
   });
+
   const nextRefreshToken = generateRefreshToken({
     sub: user._id.toString(),
     jti: nextTokenId,
   });
 
+  // Save the new refresh-token session
   await createRefreshTokenSession({
     tokenId: nextTokenId,
     userId: user._id,
     tokenHash: hashToken(nextRefreshToken),
-    expiresAt: new Date(Date.now() + toMs(env.refreshTokenExpiry)),
+    expiresAt: new Date(
+      Date.now() + toMs(env.refreshTokenExpiry)
+    ),
   });
 
   return {
@@ -150,6 +163,7 @@ async function refreshToken({ refreshToken }) {
     refreshToken: nextRefreshToken,
   };
 }
+
 
 async function logout({ refreshToken }) {
   if (!refreshToken) {

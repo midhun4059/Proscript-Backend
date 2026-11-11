@@ -1,14 +1,19 @@
 import { ApiError } from "../utils/apiError.js";
+import { env } from "../config/env.js";
 
 function notFoundHandler(request, response, next) {
   next(new ApiError(404, "Route not found"));
 }
 
 function errorHandler(error, request, response, next) {
-  const statusCode = error.statusCode || 500;
-  const message = error.message || "Internal server error";
-  const errors = error.errors || [];
+  // If response has already started, let Express handle the error.
+  if (response.headersSent) {
+    return next(error);
+  }
 
+  const statusCode = error.statusCode || 500;
+
+  // 1. Mongoose validation errors
   if (error.name === "ValidationError") {
     return response.status(400).json({
       success: false,
@@ -20,6 +25,7 @@ function errorHandler(error, request, response, next) {
     });
   }
 
+  // 2. MongoDB duplicate key errors
   if (error.code === 11000) {
     return response.status(409).json({
       success: false,
@@ -31,10 +37,35 @@ function errorHandler(error, request, response, next) {
     });
   }
 
+  // 3. Invalid MongoDB ObjectId
+  if (error.name === "CastError") {
+    return response.status(400).json({
+      success: false,
+      message: "Invalid resource ID",
+      errors: [
+        {
+          field: error.path,
+          message: "The provided ID is invalid",
+        },
+      ],
+    });
+  }
+
+  // 4. Log unexpected server errors internally
+  if (statusCode >= 500) {
+    console.error("Internal server error:", error);
+  }
+
+  // 5. Hide unexpected internal errors in production
+  const message =
+    env.nodeEnv === "production" && statusCode >= 500
+      ? "Internal server error"
+      : error.message || "Internal server error";
+
   return response.status(statusCode).json({
     success: false,
     message,
-    errors,
+    errors: error.errors || [],
   });
 }
 
