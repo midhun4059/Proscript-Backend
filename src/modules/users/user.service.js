@@ -8,6 +8,10 @@ import {
   createUser as saveUser,
   findUserByEmail,
   countUsers,
+  findAllUsers as fetchAllUsers,
+  findUserById as fetchUserById,
+  updateUser as updateUserRecord,
+  updateUserStatus as updateUserStatusRecord,
 } from "./user.repository.js";
 
 import {
@@ -114,7 +118,115 @@ async function createUser({
   return sanitizeUser(user);
 }
 
+
+// Get all users
+async function getAllUsers() {
+  const users = await fetchAllUsers();
+
+  return users;
+}
+
+// Get one user by ID
+async function getUserById(userId) {
+  const user = await fetchUserById(userId);
+
+  if (!user) {
+    throw new ApiError(404, "User not found");
+  }
+
+  return user;
+}
+
+// Update user details
+async function updateUser(userId, updateData) {
+  // 1. Check whether user exists
+  const existingUser = await fetchUserById(userId);
+
+  if (!existingUser) {
+    throw new ApiError(404, "User not found");
+  }
+
+  // 2. Prepare only permitted fields
+  const allowedUpdates = {};
+
+  if (updateData.fullName !== undefined) {
+    allowedUpdates.fullName = updateData.fullName.trim();
+  }
+
+  if (updateData.email !== undefined) {
+    const normalizedEmail = updateData.email.trim().toLowerCase();
+
+    // 3. Check duplicate email
+    const emailExists = await findUserByEmail(normalizedEmail);
+
+    if (
+      emailExists &&
+      emailExists._id.toString() !== userId
+    ) {
+      throw new ApiError(409, "Email already exists");
+    }
+
+    allowedUpdates.email = normalizedEmail;
+  }
+
+  if (updateData.roleId !== undefined) {
+    const role = await findRoleById(updateData.roleId);
+
+    if (!role || role.isActive === false) {
+      throw new ApiError(400, "Invalid or inactive role");
+    }
+
+    allowedUpdates.roleId = role._id;
+  }
+
+  if (Object.keys(allowedUpdates).length === 0) {
+    throw new ApiError(400, "No valid fields provided for update");
+  }
+
+  // 4. Update database
+  const updatedUser = await updateUserRecord(
+    userId,
+    allowedUpdates
+  );
+
+  return updatedUser;
+}
+
+// Activate or deactivate user
+async function updateUserStatus(userId, isActive, currentUserId) {
+  // 1. Prevent self-deactivation
+  if (
+    !isActive &&
+    currentUserId.toString() === userId
+  ) {
+    throw new ApiError(
+      400,
+      "You cannot deactivate your own account"
+    );
+  }
+
+  // 2. Check whether user exists
+  const existingUser = await fetchUserById(userId);
+
+  if (!existingUser) {
+    throw new ApiError(404, "User not found");
+  }
+
+  // 3. Update status
+  const updatedUser = await updateUserStatusRecord(
+    userId,
+    isActive
+  );
+
+  return updatedUser;
+}
+
+
 export {
   createInitialAdmin,
   createUser,
+  getAllUsers,
+  getUserById,
+  updateUser,
+  updateUserStatus,
 };

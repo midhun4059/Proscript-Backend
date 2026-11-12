@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import { env } from "./config/env.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { userRouter } from "./modules/users/user.routes.js";
+import { menuRouter } from "./modules/menu/index.js";
 import {
   notFoundHandler,
   errorHandler,
@@ -35,6 +36,8 @@ app.get("/health", (request, response) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
+app.use("/api/menus", menuRouter);
+
 app.use(notFoundHandler);
 app.use(errorHandler);
 
