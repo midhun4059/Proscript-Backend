@@ -1,9 +1,12 @@
+
 /**
  * Roles Module
  * - Role schema/model
- * - Role repositories for database operations
- * - Role services for business logic
- * - Initialization of default roles
+ * - Role repositories
+ * - Role services
+ * - Role controllers
+ * - Role routes
+ * - Default role initialization
  */
 
 // Schema
@@ -14,7 +17,22 @@ export {
   findRoleByName,
   createRole,
   findRolesByNames,
+  upsertDefaultRole,
+  findRoleById,
+  findAllRoles,
+  updateRole,
+  updateRoleStatus,
 } from "./role.repository.js";
 
 // Service
-export { ensureDefaultRoles } from "./role.service.js";
+export {
+  ensureDefaultRoles,
+  createNewRole,
+  getAllRoles,
+  getRoleDetails,
+  updateRoleDetails,
+  changeRoleStatus,
+} from "./role.service.js";
+
+// Routes
+export { roleRouter } from "./role.routes.js";

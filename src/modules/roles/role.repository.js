@@ -1,20 +1,25 @@
 
 import { Role } from "./role.schema.js";
 
+// Find role by name
 async function findRoleByName(roleName) {
   return Role.findOne({ roleName });
 }
 
+// Create a new role
 async function createRole(roleData) {
   return Role.create(roleData);
 }
 
+// Find multiple roles by names
 async function findRolesByNames(roleNames) {
   return Role.find({
     roleName: { $in: roleNames },
   });
 }
 
+// Create default roles if they don't exist.
+// Existing role configurations are not overwritten.
 async function upsertDefaultRole(roleName) {
   return Role.findOneAndUpdate(
     { roleName },
@@ -30,13 +35,50 @@ async function upsertDefaultRole(roleName) {
     {
       upsert: true,
       new: true,
+      runValidators: true,
+      setDefaultsOnInsert: true,
     }
   );
 }
 
-
+// Find role by ID
 async function findRoleById(roleId) {
   return Role.findById(roleId);
+}
+
+// Get all roles
+async function findAllRoles() {
+  return Role.find()
+    .populate("defaultPageModuleId", "moduleName moduleUrl")
+    .sort({ createdAt: 1 });
+}
+
+// Update role
+async function updateRole(roleId, updateData) {
+  return Role.findByIdAndUpdate(
+    roleId,
+    {
+      $set: updateData,
+    },
+    {
+      new: true,
+      runValidators: true,
+    }
+  ).populate("defaultPageModuleId", "moduleName moduleUrl");
+}
+
+// Update role status
+async function updateRoleStatus(roleId, isActive) {
+  return Role.findByIdAndUpdate(
+    roleId,
+    {
+      $set: { isActive },
+    },
+    {
+      new: true,
+      runValidators: true,
+    }
+  );
 }
 
 export {
@@ -45,4 +87,7 @@ export {
   findRolesByNames,
   upsertDefaultRole,
   findRoleById,
+  findAllRoles,
+  updateRole,
+  updateRoleStatus,
 };

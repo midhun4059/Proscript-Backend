@@ -59,6 +59,14 @@ function updateUserStatus(userId, isActive) {
     .populate("roleId", "roleName");
 }
 
+
+// Count users assigned to a particular role
+async function countUsersByRoleId(roleId) {
+  return User.countDocuments({ roleId });
+}
+
+
+
 export {
   createUser,
   findUserByEmail,
@@ -67,4 +75,5 @@ export {
   findUserById,
   updateUser,
   updateUserStatus,
+  countUsersByRoleId
 };
