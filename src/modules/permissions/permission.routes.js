@@ -2,7 +2,7 @@
 import { Router } from "express";
 
 import { authenticate } from "../../middleware/authenticate.js";
-import { authorize } from "../../middleware/authorize.js";
+import { authorizeRoles } from "../../middleware/authorize.js";
 import { validateRequest } from "../../middleware/validate.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 
@@ -22,7 +22,7 @@ const router = Router();
 // All permission management endpoints require authentication
 // and Super Admin access.
 router.use(authenticate);
-router.use(authorize("Super Admin"));
+router.use(authorizeRoles("Super Admin"));
 
 // GET /api/permissions/roles
 router.get(
@@ -38,8 +38,8 @@ router.get(
   asyncHandler(getRolePermissionsController)
 );
 
-// PUT /api/permissions/roles/:roleId
-router.put(
+// PATCH /api/permissions/roles/:roleId
+router.patch(
   "/roles/:roleId",
   updatePermissionsValidation,
   validateRequest,

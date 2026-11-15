@@ -20,7 +20,7 @@ import {
 
 import { validateRequest } from "../../middleware/validate.js";
 import { authenticate } from "../../middleware/authenticate.js";
-import { authorize } from "../../middleware/authorize.js";
+import { authorizeRoles } from "../../middleware/authorize.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 
 const router = express.Router();
@@ -35,7 +35,8 @@ router.post(
 
 // All routes below require Super Admin authentication
 router.use(authenticate);
-router.use(authorize(["Super Admin"]));
+router.use(authorizeRoles("Super Admin"));
+
 
 // Create user
 router.post(

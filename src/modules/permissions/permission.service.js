@@ -10,7 +10,6 @@ import {
   findActiveModulesByIds,
   findComponentsByIds,
   findPermissionsByRoleId,
-  disableAllRolePermissions,
   bulkUpsertPermissions,
 } from "./permission.repository.js";
 
@@ -22,6 +21,8 @@ const isSuperAdmin = (role) =>
 // --------------------------------------------------
 
 async function getPermissionRoles() {
+
+ 
   return findAllRoles();
 }
 
@@ -120,7 +121,7 @@ async function updateRolePermissions(roleId, permissions) {
     throw new ApiError(404, "Role not found");
   }
 
-  if (!role.isActive) {
+  if (role.isActive === false) {
     throw new ApiError(400, "Cannot update permissions for an inactive role");
   }
 
@@ -222,7 +223,7 @@ async function updateRolePermissions(roleId, permissions) {
       // First switch off all existing permissions for this role.
       // Then apply the new configuration.
       // Both operations happen inside the same transaction.
-      await disableAllRolePermissions(roleId, session);
+    
 
       await bulkUpsertPermissions(
         permissions,

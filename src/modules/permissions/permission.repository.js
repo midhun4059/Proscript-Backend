@@ -24,7 +24,7 @@ async function findAllRoles() {
 }
 
 async function findRoleById(roleId) {
-  return Role.findById(roleId).lean();
+  return Role.findById(roleId);
 }
 
 // --------------------------------------------------

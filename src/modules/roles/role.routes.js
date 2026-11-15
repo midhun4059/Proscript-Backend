@@ -2,7 +2,7 @@
 import express from "express";
 
 import { authenticate } from "../../middleware/authenticate.js";
-import { authorize } from "../../middleware/authorize.js";
+import { authorizeRoles } from "../../middleware/authorize.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { validateRequest } from "../../middleware/validate.js";
 
@@ -25,7 +25,7 @@ const roleRouter = express.Router();
 
 // Every route below requires Super Admin authentication
 roleRouter.use(authenticate);
-roleRouter.use(authorize(["Super Admin"]));
+roleRouter.use(authorizeRoles("Super Admin"));
 
 // Create custom role
 roleRouter.post(

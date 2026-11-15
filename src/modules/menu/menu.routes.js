@@ -17,7 +17,7 @@ import {
 } from "./menu.validation.js";
 
 import { authenticate } from "../../middleware/authenticate.js";
-import { authorize } from "../../middleware/authorize.js";
+import { authorizeRoles } from "../../middleware/authorize.js";
 import { validateRequest } from "../../middleware/validate.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 
@@ -25,7 +25,7 @@ const router = express.Router();
 
 // All menu-management routes require Super Admin
 router.use(authenticate);
-router.use(authorize(["Super Admin"]));
+router.use(authorizeRoles("Super Admin"));
 
 // Create menu with components
 router.post(
