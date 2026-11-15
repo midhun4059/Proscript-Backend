@@ -1,6 +1,8 @@
 
 import { Module } from "./schemas/module.schema.js";
 import { Component } from "./schemas/component.schema.js";
+import { RolePermission } from "../permissions/schemas/rolePermission.schema.js";
+import { Role } from "../roles/role.schema.js";
 
 // ------------------------------
 // MENU OPERATIONS
@@ -46,6 +48,36 @@ function updateMenu(menuId, updateData, session) {
       session,
     }
   ).lean();
+}
+
+// first check if the component is associated with any role permissions, if yes then return the roles that are associated with the component, else return empty array
+
+async function findComponentPermissionImpact(componentId, session) {
+  const permissions = await RolePermission.find({
+    componentId,
+  })
+    .populate("roleId", "roleName")
+    .session(session || null)
+    .lean();
+
+  return permissions;
+}
+
+ 
+    // this function will delete all the role permissions associated with the component, and then delete the component itself
+function deleteComponentPermissions(componentId, session) {
+  return RolePermission.deleteMany(
+    { componentId },
+    { session }
+  );
+}
+// this function will delete the component by its ID and module ID, and return the deleted component
+
+function deleteComponentById(componentId, moduleId, session) {
+  return Component.findOneAndDelete({
+    _id: componentId,
+    moduleId,
+  }).session(session || null);
 }
 
 // Update menu status
@@ -99,32 +131,60 @@ function findComponentByKey(moduleId, componentKey, session) {
 }
 
 // Update or insert components
-function upsertComponents(moduleId, components, session) {
-  const operations = components.map((component) => ({
-    updateOne: {
-      filter: {
-        moduleId,
-        componentKey: component.componentKey,
-      },
-      update: {
-        $set: {
+
+async function upsertComponents(moduleId, components, session) {
+  const operations = components.map((component) => {
+    // Existing component: update using its _id
+    if (component._id) {
+      return {
+        updateOne: {
+          filter: {
+            _id: component._id,
+            moduleId,
+          },
+          update: {
+            $set: {
+              componentName: component.componentName,
+              componentKey: component.componentKey,
+              componentOrder: component.componentOrder,
+            },
+          },
+          upsert: false,
+        },
+      };
+    }
+
+    // New component: insert a new document
+    return {
+      insertOne: {
+        document: {
+          moduleId,
           componentName: component.componentName,
+          componentKey: component.componentKey,
           componentOrder: component.componentOrder,
         },
-        $setOnInsert: {
-          moduleId,
-          componentKey: component.componentKey,
-        },
       },
-      upsert: true,
-    },
-  }));
+    };
+  });
 
   if (!operations.length) {
-    return Promise.resolve({ modifiedCount: 0, upsertedCount: 0 });
+    return { modifiedCount: 0, insertedCount: 0 };
   }
 
-  return Component.bulkWrite(operations, { session });
+  return Component.bulkWrite(operations, {
+    session,
+    ordered: true,
+  });
+}
+
+
+function findComponentsByIds(moduleId, componentIds, session) {
+  return Component.find({
+    _id: { $in: componentIds },
+    moduleId,
+  })
+    .session(session || null)
+    .lean();
 }
 
 export {
@@ -139,4 +199,8 @@ export {
   findComponentsByMenuId,
   findComponentByKey,
   upsertComponents,
+  findComponentsByIds,
+  findComponentPermissionImpact,
+  deleteComponentPermissions,
+  deleteComponentById,
 };

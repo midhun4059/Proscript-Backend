@@ -7,6 +7,8 @@ import {
   getMenuByIdController,
   updateMenuController,
   updateMenuStatusController,
+  getComponentDeletionImpactController,
+  deleteMenuComponentController,
 } from "./menu.controller.js";
 
 import {
@@ -14,6 +16,7 @@ import {
   updateMenuValidation,
   updateMenuStatusValidation,
   getMenuByIdValidation,
+  componentParamsValidation
 } from "./menu.validation.js";
 
 import { authenticate } from "../../middleware/authenticate.js";
@@ -63,6 +66,22 @@ router.patch(
   updateMenuStatusValidation,
   validateRequest,
   asyncHandler(updateMenuStatusController)
+);
+
+// Preview component deletion impact
+router.get(
+  "/:menuId/components/:componentId/deletion-impact",
+  componentParamsValidation,
+  validateRequest,
+  asyncHandler(getComponentDeletionImpactController)
+);
+
+// Delete component and its related permissions
+router.delete(
+  "/:menuId/components/:componentId",
+  componentParamsValidation,
+  validateRequest,
+  asyncHandler(deleteMenuComponentController)
 );
 
 export { router as menuRouter };

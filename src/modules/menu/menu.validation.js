@@ -92,6 +92,11 @@ const updateMenuValidation = [
     .isString()
     .withMessage("Menu icon must be a string"),
 
+    body("components.*._id")
+  .optional()
+  .isMongoId()
+  .withMessage("Invalid component ID"),
+
   body("menuType")
     .optional()
     .isIn(["primary", "secondary"])
@@ -149,9 +154,20 @@ const getMenuByIdValidation = [
   ...menuIdValidation,
 ];
 
+const componentParamsValidation = [
+  param("menuId")
+    .isMongoId()
+    .withMessage("Invalid menu ID"),
+
+  param("componentId")
+    .isMongoId()
+    .withMessage("Invalid component ID"),
+];
+
 export {
   createMenuValidation,
   updateMenuValidation,
   updateMenuStatusValidation,
   getMenuByIdValidation,
+  componentParamsValidation
 };

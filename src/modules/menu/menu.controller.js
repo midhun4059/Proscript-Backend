@@ -4,7 +4,9 @@ import {
   getAllMenus,
   getMenuById,
   updateMenuWithComponents,
-  updateMenuStatus,
+  updateMenuStatus,  
+   getComponentDeletionImpact,
+  deleteMenuComponent,
 } from "./menu.service.js";
 
 import { sendSuccess } from "../../utils/apiResponse.js";
@@ -76,10 +78,47 @@ async function updateMenuStatusController(request, response) {
   );
 }
 
+// Get component deletion impact
+async function getComponentDeletionImpactController(request, response) {
+  const { menuId, componentId } = request.params;
+
+  const result = await getComponentDeletionImpact(
+    menuId,
+    componentId
+  );
+
+  return sendSuccess(
+    response,
+    "Component deletion impact fetched successfully",
+    result,
+    HTTP_STATUS.OK
+  );
+}
+
+// Delete component and associated permissions
+async function deleteMenuComponentController(request, response) {
+  const { menuId, componentId } = request.params;
+
+  const result = await deleteMenuComponent(
+    menuId,
+    componentId
+  );
+
+  return sendSuccess(
+    response,
+    "Component deleted successfully",
+    result,
+    HTTP_STATUS.OK
+  );
+}
+
+
 export {
   createMenuController,
   getAllMenusController,
   getMenuByIdController,
   updateMenuController,
   updateMenuStatusController,
+   getComponentDeletionImpactController,
+  deleteMenuComponentController,
 };

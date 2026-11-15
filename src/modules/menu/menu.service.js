@@ -13,6 +13,10 @@ import {
   createComponents,
   findComponentsByMenuId,
   upsertComponents,
+  findComponentsByIds,
+  findComponentPermissionImpact,
+    deleteComponentPermissions,
+    deleteComponentById ,
 } from "./menu.repository.js";
 
 // ------------------------------
@@ -254,20 +258,35 @@ async function updateMenuWithComponents(menuId, updateData) {
         menuDetails,
         session
       );
-
-      // Update existing components or insert new ones
       if (components !== undefined && components.length > 0) {
-        await upsertComponents(
-          menuId,
-          components.map((component) => ({
-            ...component,
-            componentKey: component.componentKey
-              .trim()
-              .toLowerCase(),
-          })),
-          session
-        );
-      }
+  const existingComponentIds = components
+    .filter((component) => component._id)
+    .map((component) => component._id);
+
+  if (existingComponentIds.length > 0) {
+    const existingComponents = await findComponentsByIds(
+      menuId,
+      existingComponentIds,
+      session
+    );
+
+    if (existingComponents.length !== existingComponentIds.length) {
+      throw new ApiError(
+        400,
+        "One or more component IDs are invalid or do not belong to this menu"
+      );
+    }
+  }
+
+  await upsertComponents(
+    menuId,
+    components.map((component) => ({
+      ...component,
+      componentKey: component.componentKey.trim().toLowerCase(),
+    })),
+    session
+  );
+}
 
       result = await attachComponentsToMenu(
         updatedMenu,
@@ -306,10 +325,140 @@ async function updateMenuStatus(menuId, isActive) {
   return updateMenuStatusRecord(menuId, isActive);
 }
 
+  //  ------------------------------
+  // GET COMPONENT DELETION IMPACT
+  // ------------------------------
+
+async function getComponentDeletionImpact(menuId, componentId) {
+  if (
+    !mongoose.isValidObjectId(menuId) ||
+    !mongoose.isValidObjectId(componentId)
+  ) {
+    throw new ApiError(400, "Invalid menu or component ID");
+  }
+
+  const menu = await findMenuById(menuId);
+
+  if (!menu) {
+    throw new ApiError(404, "Menu not found");
+  }
+
+  const component = await findComponentsByIds(
+    menuId,
+    [componentId]
+  );
+
+  if (!component.length) {
+    throw new ApiError(404, "Component not found in this menu");
+  }
+
+  const permissions = await findComponentPermissionImpact(componentId);
+
+  const affectedRoles = permissions.map((permission) => ({
+    roleId: permission.roleId?._id,
+    roleName: permission.roleId?.roleName,
+    isEnabled: permission.isEnabled,
+  }));
+
+  return {
+    component: {
+      componentId: component[0]._id,
+      componentName: component[0].componentName,
+      componentKey: component[0].componentKey,
+    },
+    affectedPermissionCount: permissions.length,
+    affectedRoleCount: new Set(
+      permissions.map((permission) =>
+        permission.roleId?._id?.toString()
+      ).filter(Boolean)
+    ).size,
+    affectedRoles,
+  };
+}
+
+// this function will delete a component from a menu, and also delete all the role permissions associated with that component, and return the deleted component and the count of deleted permissions and affected roles
+
+async function deleteMenuComponent(menuId, componentId) {
+  if (
+    !mongoose.isValidObjectId(menuId) ||
+    !mongoose.isValidObjectId(componentId)
+  ) {
+    throw new ApiError(400, "Invalid menu or component ID");
+  }
+
+  const session = await mongoose.startSession();
+
+  let result;
+
+  try {
+    await session.withTransaction(async () => {
+      const menu = await findMenuById(menuId, session);
+
+      if (!menu) {
+        throw new ApiError(404, "Menu not found");
+      }
+
+      const component = await findComponentsByIds(
+        menuId,
+        [componentId],
+        session
+      );
+
+      if (!component.length) {
+        throw new ApiError(
+          404,
+          "Component not found in this menu"
+        );
+      }
+
+      // Count and delete related permissions
+      const permissions = await findComponentPermissionImpact(
+        componentId,
+        session
+      );
+
+      const permissionDeleteResult =
+        await deleteComponentPermissions(componentId, session);
+
+      // Delete the component
+      const deletedComponent = await deleteComponentById(
+        componentId,
+        menuId,
+        session
+      );
+
+      if (!deletedComponent) {
+        throw new ApiError(404, "Component not found");
+      }
+
+      result = {
+        deletedComponent: {
+          componentId: deletedComponent._id,
+          componentName: deletedComponent.componentName,
+          componentKey: deletedComponent.componentKey,
+        },
+        deletedPermissionCount:
+          permissionDeleteResult.deletedCount,
+        affectedRoleCount: new Set(
+          permissions.map((permission) =>
+            permission.roleId?._id?.toString()
+          ).filter(Boolean)
+        ).size,
+      };
+    });
+
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
 export {
   createMenuWithComponents,
   getAllMenus,
   getMenuById,
+  getComponentDeletionImpact,
+  deleteMenuComponent,
   updateMenuWithComponents,
   updateMenuStatus,
 };
