@@ -1,39 +1,227 @@
-
 import mongoose from "mongoose";
-
 import { ApiError } from "../../utils/apiError.js";
 
 import {
   findAllRoles,
   findRoleById,
+
   findActiveModulesWithComponents,
   findActiveModulesByIds,
   findComponentsByIds,
+
   findPermissionsByRoleId,
+  countPermissionsByRoleId,
+  findPermissionCountsByRoleIds,
+
+  createPermissions,
   bulkUpsertPermissions,
 } from "./permission.repository.js";
 
-const isSuperAdmin = (role) =>
-  role.roleName === "Super Admin";
-
 // --------------------------------------------------
-// GET ALL ROLES
+// HELPERS
 // --------------------------------------------------
 
-async function getPermissionRoles() {
-
- 
-  return findAllRoles();
+function isSuperAdmin(role) {
+  return role.roleName === "Super Admin";
 }
 
-// --------------------------------------------------
-// GET ROLE PERMISSIONS
-// --------------------------------------------------
-
-async function getRolePermissions(roleId) {
+function validateRoleId(roleId) {
   if (!mongoose.isValidObjectId(roleId)) {
     throw new ApiError(400, "Invalid role ID");
   }
+}
+
+async function getValidRole(roleId) {
+  validateRoleId(roleId);
+
+  const role = await findRoleById(roleId);
+
+  if (!role) {
+    throw new ApiError(404, "Role not found");
+  }
+
+  if (role.isActive === false) {
+    throw new ApiError(
+      400,
+      "Cannot manage permissions for an inactive role"
+    );
+  }
+
+  if (isSuperAdmin(role)) {
+    throw new ApiError(
+      403,
+      "Super Admin permissions cannot be modified"
+    );
+  }
+
+  return role;
+}
+
+function validatePermissionPayload(permissions) {
+  if (!Array.isArray(permissions)) {
+    throw new ApiError(400, "Permissions must be an array");
+  }
+
+  if (permissions.length === 0) {
+    throw new ApiError(
+      400,
+      "At least one permission must be provided"
+    );
+  }
+
+  const seenComponentIds = new Set();
+
+  for (const permission of permissions) {
+    if (
+      !permission ||
+      !mongoose.isValidObjectId(permission.moduleId) ||
+      !mongoose.isValidObjectId(permission.componentId)
+    ) {
+      throw new ApiError(
+        400,
+        "Invalid module ID or component ID"
+      );
+    }
+
+    if (typeof permission.isEnabled !== "boolean") {
+      throw new ApiError(
+        400,
+        "isEnabled must be either true or false"
+      );
+    }
+
+    const componentId = permission.componentId.toString();
+
+    if (seenComponentIds.has(componentId)) {
+      throw new ApiError(
+        400,
+        "Duplicate component IDs are not allowed"
+      );
+    }
+
+    seenComponentIds.add(componentId);
+  }
+
+  return {
+    componentIds: permissions.map((item) => item.componentId),
+    moduleIds: [
+      ...new Set(permissions.map((item) => item.moduleId.toString())),
+    ],
+    componentIdSet: seenComponentIds,
+  };
+}
+
+// Validates that every submitted component belongs to its supplied module.
+async function validateModuleComponentRelations(
+  permissions,
+  moduleIds,
+  componentIds,
+  session
+) {
+const activeModules = await findActiveModulesByIds(
+  moduleIds,
+  session
+);
+
+const components = await findComponentsByIds(
+  componentIds,
+  session
+);
+
+  if (activeModules.length !== moduleIds.length) {
+    throw new ApiError(
+      400,
+      "One or more modules do not exist or are inactive"
+    );
+  }
+
+  if (components.length !== componentIds.length) {
+    throw new ApiError(
+      400,
+      "One or more components do not exist"
+    );
+  }
+
+  const activeModuleIdSet = new Set(
+    activeModules.map((module) => module._id.toString())
+  );
+
+  const componentMap = new Map(
+    components.map((component) => [
+      component._id.toString(),
+      component,
+    ])
+  );
+
+  for (const permission of permissions) {
+    const moduleId = permission.moduleId.toString();
+    const componentId = permission.componentId.toString();
+
+    const component = componentMap.get(componentId);
+
+    if (!activeModuleIdSet.has(moduleId)) {
+      throw new ApiError(
+        400,
+        "Permission contains an invalid or inactive module"
+      );
+    }
+
+    if (
+      !component ||
+      component.moduleId.toString() !== moduleId
+    ) {
+      throw new ApiError(
+        400,
+        "The component does not belong to the supplied module"
+      );
+    }
+  }
+
+  return { activeModules, components };
+}
+
+// --------------------------------------------------
+// GET ALL ROLES FOR PERMISSION MANAGEMENT
+// --------------------------------------------------
+
+async function getPermissionRoles() {
+  const [roles, permissionCounts] = await Promise.all([
+    findAllRoles(),
+    findPermissionCountsByRoleIds(),
+  ]);
+
+  const permissionCountMap = new Map(
+    permissionCounts.map((item) => [
+      item._id.toString(),
+      item.count,
+    ])
+  );
+
+  return roles.map((role) => {
+    const superAdmin = isSuperAdmin(role);
+
+    const permissionCount = permissionCountMap.get(
+      role._id.toString()
+    ) || 0;
+
+    return {
+      ...role,
+
+      permissionCount,
+
+      permissionConfigured: superAdmin || permissionCount > 0,
+
+      isLocked: superAdmin,
+    };
+  });
+} 
+
+// --------------------------------------------------
+// GET PERMISSIONS FOR A SPECIFIC ROLE
+// --------------------------------------------------
+
+async function getRolePermissions(roleId) {
+  validateRoleId(roleId);
 
   const role = await findRoleById(roleId);
 
@@ -43,12 +231,14 @@ async function getRolePermissions(roleId) {
 
   const modules = await findActiveModulesWithComponents();
 
-  // Super Admin always has full access.
-  // We do not need to save individual permission documents.
+  // Super Admin always gets every component enabled.
+  // No permission documents are stored for this role.
   if (isSuperAdmin(role)) {
     return {
       role,
+      permissionConfigured: true,
       isLocked: true,
+
       menus: modules.map((module) => ({
         _id: module._id,
         moduleName: module.moduleName,
@@ -58,6 +248,7 @@ async function getRolePermissions(roleId) {
         menuType: module.menuType,
         parentModuleId: module.parentModuleId,
         moduleOrder: module.moduleOrder,
+
         components: module.components.map((component) => ({
           _id: component._id,
           componentName: component.componentName,
@@ -69,7 +260,10 @@ async function getRolePermissions(roleId) {
     };
   }
 
-  const savedPermissions = await findPermissionsByRoleId(roleId);
+  const [savedPermissions, permissionCount] = await Promise.all([
+    findPermissionsByRoleId(roleId),
+    countPermissionsByRoleId(roleId),
+  ]);
 
   const permissionMap = new Map(
     savedPermissions.map((permission) => [
@@ -80,7 +274,9 @@ async function getRolePermissions(roleId) {
 
   return {
     role,
+    permissionConfigured: permissionCount > 0,
     isLocked: false,
+
     menus: modules.map((module) => ({
       _id: module._id,
       moduleName: module.moduleName,
@@ -90,11 +286,14 @@ async function getRolePermissions(roleId) {
       menuType: module.menuType,
       parentModuleId: module.parentModuleId,
       moduleOrder: module.moduleOrder,
+
       components: module.components.map((component) => ({
         _id: component._id,
         componentName: component.componentName,
         componentKey: component.componentKey,
         componentOrder: component.componentOrder,
+
+        // If no permission document exists, default to OFF.
         isEnabled:
           permissionMap.get(component._id.toString()) ?? false,
       })),
@@ -103,131 +302,130 @@ async function getRolePermissions(roleId) {
 }
 
 // --------------------------------------------------
-// UPDATE ROLE PERMISSIONS
+// POST: CREATE INITIAL PERMISSION CONFIGURATION
 // --------------------------------------------------
 
-async function updateRolePermissions(roleId, permissions) {
-  if (!mongoose.isValidObjectId(roleId)) {
-    throw new ApiError(400, "Invalid role ID");
-  }
+async function createRolePermissions(roleId, permissions) {
+  const role = await getValidRole(roleId);
 
-  if (!Array.isArray(permissions)) {
-    throw new ApiError(400, "Permissions must be an array");
-  }
-
-  const role = await findRoleById(roleId);
-
-  if (!role) {
-    throw new ApiError(404, "Role not found");
-  }
-
-  if (role.isActive === false) {
-    throw new ApiError(400, "Cannot update permissions for an inactive role");
-  }
-
-  if (isSuperAdmin(role)) {
-    throw new ApiError(
-      403,
-      "Super Admin permissions cannot be modified"
-    );
-  }
-
-  // Validate IDs and duplicate components before starting the transaction.
-  const componentIds = permissions.map((item) => item.componentId);
-  const moduleIds = [...new Set(permissions.map((item) => item.moduleId))];
-
-  const seenComponentIds = new Set();
-
-  for (const permission of permissions) {
-    if (
-      !mongoose.isValidObjectId(permission.moduleId) ||
-      !mongoose.isValidObjectId(permission.componentId)
-    ) {
-      throw new ApiError(400, "Invalid module ID or component ID");
-    }
-
-    if (typeof permission.isEnabled !== "boolean") {
-      throw new ApiError(
-        400,
-        "isEnabled must be either true or false"
-      );
-    }
-
-    if (seenComponentIds.has(permission.componentId.toString())) {
-      throw new ApiError(
-        400,
-        "Duplicate component IDs are not allowed"
-      );
-    }
-
-    seenComponentIds.add(permission.componentId.toString());
-  }
+  const {
+    componentIds,
+    moduleIds,
+    componentIdSet,
+  } = validatePermissionPayload(permissions);
 
   const session = await mongoose.startSession();
 
   try {
     await session.withTransaction(async () => {
-      const [activeModules, components] = await Promise.all([
-        findActiveModulesByIds(moduleIds, session),
-        findComponentsByIds(componentIds, session),
-      ]);
+      // Do not allow creating an initial configuration twice.
+      const existingCount = await countPermissionsByRoleId(
+        roleId,
+        session
+      );
 
-      if (activeModules.length !== moduleIds.length) {
+      if (existingCount > 0) {
         throw new ApiError(
-          400,
-          "One or more modules do not exist or are inactive"
+          409,
+          "Permission configuration already exists. Use PATCH to update it."
         );
       }
 
-      if (components.length !== componentIds.length) {
+      await validateModuleComponentRelations(
+        permissions,
+        moduleIds,
+        componentIds,
+        session
+      );
+
+      // Require every currently active component to be submitted.
+      // This includes components with isEnabled: false.
+      const activeModules = await findActiveModulesWithComponents(
+        session
+      );
+
+      const expectedComponentIds = new Set(
+        activeModules.flatMap((module) =>
+          module.components.map((component) => component._id.toString())
+        )
+      );
+
+      if (expectedComponentIds.size !== componentIdSet.size) {
         throw new ApiError(
           400,
-          "One or more components do not exist"
+          "Initial configuration must include every active component"
         );
       }
 
-      const moduleIdSet = new Set(
-        activeModules.map((module) => module._id.toString())
-      );
-
-      const componentMap = new Map(
-        components.map((component) => [
-          component._id.toString(),
-          component,
-        ])
-      );
-
-      for (const permission of permissions) {
-        const component = componentMap.get(
-          permission.componentId.toString()
-        );
-
-        if (!moduleIdSet.has(permission.moduleId.toString())) {
+      for (const componentId of expectedComponentIds) {
+        if (!componentIdSet.has(componentId)) {
           throw new ApiError(
             400,
-            "Permission contains an invalid or inactive module"
-          );
-        }
-
-        if (
-          !component ||
-          component.moduleId.toString() !== permission.moduleId.toString()
-        ) {
-          throw new ApiError(
-            400,
-            "The component does not belong to the supplied module"
+            "Initial configuration is missing one or more active components"
           );
         }
       }
 
-      // First switch off all existing permissions for this role.
-      // Then apply the new configuration.
-      // Both operations happen inside the same transaction.
-    
+      await createPermissions(permissions, role._id, session);
+    });
 
+    return await getRolePermissions(roleId);
+  } catch (error) {
+    // The unique index is the final protection against concurrent POSTs.
+    if (error.code === 11000) {
+      throw new ApiError(
+        409,
+        "Permission configuration already exists. Use PATCH to update it."
+      );
+    }
+
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+}
+
+// --------------------------------------------------
+// PATCH: UPDATE ONLY MODIFIED PERMISSIONS
+// --------------------------------------------------
+
+async function updateRolePermissions(roleId, permissions) {
+  const role = await getValidRole(roleId);
+
+  const {
+    componentIds,
+    moduleIds,
+  } = validatePermissionPayload(permissions);
+
+  const session = await mongoose.startSession();
+
+  try {
+    await session.withTransaction(async () => {
+      // PATCH is allowed only after the initial POST.
+      const existingCount = await countPermissionsByRoleId(
+        roleId,
+        session
+      );
+
+      if (existingCount === 0) {
+        throw new ApiError(
+          404,
+          "Permission configuration not found. Create it using POST first."
+        );
+      }
+
+      await validateModuleComponentRelations(
+        permissions,
+        moduleIds,
+        componentIds,
+        session
+      );
+
+      // Only submitted components are updated.
+      // All other permission records remain unchanged.
       await bulkUpsertPermissions(
         permissions,
-        roleId,
+        role._id,
         session
       );
     });
@@ -241,5 +439,6 @@ async function updateRolePermissions(roleId, permissions) {
 export {
   getPermissionRoles,
   getRolePermissions,
+  createRolePermissions,
   updateRolePermissions,
 };

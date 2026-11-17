@@ -1,5 +1,8 @@
-
 import { body, param } from "express-validator";
+
+// --------------------------------------------------
+// ROLE ID VALIDATION
+// --------------------------------------------------
 
 const roleIdValidation = [
   param("roleId")
@@ -7,12 +10,14 @@ const roleIdValidation = [
     .withMessage("A valid role ID is required"),
 ];
 
-const updatePermissionsValidation = [
-  ...roleIdValidation,
+// --------------------------------------------------
+// SHARED PERMISSION ITEM VALIDATION
+// --------------------------------------------------
 
+const permissionItemsValidation = [
   body("permissions")
-    .isArray()
-    .withMessage("Permissions must be an array"),
+    .isArray({ min: 1 })
+    .withMessage("At least one permission must be provided"),
 
   body("permissions.*.moduleId")
     .isMongoId()
@@ -23,11 +28,30 @@ const updatePermissionsValidation = [
     .withMessage("A valid component ID is required"),
 
   body("permissions.*.isEnabled")
-    .isBoolean()
-    .withMessage("isEnabled must be true or false"),
+    .custom((value) => typeof value === "boolean")
+    .withMessage("isEnabled must be a boolean value"),
+];
+
+// --------------------------------------------------
+// POST VALIDATION
+// --------------------------------------------------
+
+const createPermissionsValidation = [
+  ...roleIdValidation,
+  ...permissionItemsValidation,
+];
+
+// --------------------------------------------------
+// PATCH VALIDATION
+// --------------------------------------------------
+
+const updatePermissionsValidation = [
+  ...roleIdValidation,
+  ...permissionItemsValidation,
 ];
 
 export {
   roleIdValidation,
+  createPermissionsValidation,
   updatePermissionsValidation,
 };

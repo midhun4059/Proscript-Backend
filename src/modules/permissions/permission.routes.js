@@ -1,4 +1,3 @@
-
 import { Router } from "express";
 
 import { authenticate } from "../../middleware/authenticate.js";
@@ -9,28 +8,31 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 import {
   getPermissionRolesController,
   getRolePermissionsController,
+  createRolePermissionsController,
   updateRolePermissionsController,
 } from "./permission.controller.js";
 
 import {
   roleIdValidation,
+  createPermissionsValidation,
   updatePermissionsValidation,
 } from "./permission.validation.js";
 
 const router = Router();
 
-// All permission management endpoints require authentication
-// and Super Admin access.
+// All permission routes require authentication.
 router.use(authenticate);
+
+// Only Super Admin can manage permissions.
 router.use(authorizeRoles("Super Admin"));
 
-// GET /api/permissions/roles
+// List roles and their permission configuration status.
 router.get(
   "/roles",
   asyncHandler(getPermissionRolesController)
 );
 
-// GET /api/permissions/roles/:roleId
+// Get menus and components for a particular role.
 router.get(
   "/roles/:roleId",
   roleIdValidation,
@@ -38,7 +40,15 @@ router.get(
   asyncHandler(getRolePermissionsController)
 );
 
-// PATCH /api/permissions/roles/:roleId
+// Create initial permission configuration.
+router.post(
+  "/roles/:roleId",
+  createPermissionsValidation,
+  validateRequest,
+  asyncHandler(createRolePermissionsController)
+);
+
+// Update modified components only.
 router.patch(
   "/roles/:roleId",
   updatePermissionsValidation,

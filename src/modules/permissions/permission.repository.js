@@ -1,12 +1,11 @@
-
 import mongoose from "mongoose";
 
 import { Role } from "../roles/role.schema.js";
 import { RolePermission } from "./schemas/rolePermission.schema.js";
 
 // Register the existing Menu and Component models.
-// Your Menu model is registered as "Module".
-import  "../menu/schemas/module.schema.js";
+// Your actual Menu model name is "Module".
+import "../menu/schemas/module.schema.js";
 import "../menu/schemas/component.schema.js";
 
 const Module = mongoose.model("Module");
@@ -31,16 +30,27 @@ async function findRoleById(roleId) {
 // MODULE AND COMPONENT QUERIES
 // --------------------------------------------------
 
-async function findActiveModulesWithComponents() {
-  const modules = await Module.find({ isActive: true })
-    .sort({ moduleOrder: 1 })
-    .lean();
+async function findActiveModulesWithComponents(session = null) {
+  let moduleQuery = Module.find({ isActive: true })
+    .sort({ moduleOrder: 1 });
 
-  const components = await Component.find({
-    moduleId: { $in: modules.map((module) => module._id) },
-  })
-    .sort({ componentOrder: 1 })
-    .lean();
+  if (session) {
+    moduleQuery = moduleQuery.session(session);
+  }
+
+  const modules = await moduleQuery.lean();
+
+  const moduleIds = modules.map((module) => module._id);
+
+  let componentQuery = Component.find({
+    moduleId: { $in: moduleIds },
+  }).sort({ componentOrder: 1 });
+
+  if (session) {
+    componentQuery = componentQuery.session(session);
+  }
+
+  const components = await componentQuery.lean();
 
   const componentsByModule = new Map();
 
@@ -85,17 +95,47 @@ async function findPermissionsByRoleId(roleId) {
   return RolePermission.find({ roleId }).lean();
 }
 
-async function disableAllRolePermissions(roleId, session) {
-  return RolePermission.updateMany(
-    { roleId },
-    { $set: { isEnabled: false } },
-    { session }
-  );
+async function countPermissionsByRoleId(roleId, session = null) {
+  let query = RolePermission.countDocuments({ roleId });
+
+  if (session) {
+    query = query.session(session);
+  }
+
+  return query;
 }
 
-async function bulkUpsertPermissions(permissions, roleId, session) {
-  if (!permissions.length) return;
+// Get permission counts for all roles in one query.
+// This avoids running one count query for every role.
+async function findPermissionCountsByRoleIds() {
+  return RolePermission.aggregate([
+    {
+      $group: {
+        _id: "$roleId",
+        count: { $sum: 1 },
+      },
+    },
+  ]);
+}
 
+// Initial configuration: insert all permissions at once.
+async function createPermissions(permissions, roleId, session) {
+  const permissionDocuments = permissions.map((permission) => ({
+    roleId,
+    moduleId: permission.moduleId,
+    componentId: permission.componentId,
+    isEnabled: permission.isEnabled,
+  }));
+
+  return RolePermission.insertMany(permissionDocuments, {
+    session,
+    ordered: true,
+  });
+}
+
+// Later edits: update only the submitted components.
+// Upsert also supports components added after initial configuration.
+async function bulkUpsertPermissions(permissions, roleId, session) {
   const operations = permissions.map((permission) => ({
     updateOne: {
       filter: {
@@ -122,10 +162,15 @@ async function bulkUpsertPermissions(permissions, roleId, session) {
 export {
   findAllRoles,
   findRoleById,
+
   findActiveModulesWithComponents,
   findActiveModulesByIds,
   findComponentsByIds,
+
   findPermissionsByRoleId,
-  disableAllRolePermissions,
+  countPermissionsByRoleId,
+  findPermissionCountsByRoleIds,
+
+  createPermissions,
   bulkUpsertPermissions,
 };
