@@ -187,6 +187,44 @@ function findComponentsByIds(moduleId, componentIds, session) {
     .lean();
 }
 
+// Check whether a menu order is already used under the same parent.
+function findMenuByOrder(parentModuleId, moduleOrder, excludeMenuId, session) {
+  const filter = {
+    parentModuleId: parentModuleId ?? null,
+    moduleOrder,
+  };
+
+  if (excludeMenuId) {
+    filter._id = { $ne: excludeMenuId };
+  }
+
+  return Module.findOne(filter)
+    .session(session || null)
+    .lean();
+}
+
+// Find existing components using any of the submitted orders.
+// Exclude components that are themselves being updated.
+function findComponentsByOrders(
+  moduleId,
+  componentOrders,
+  excludeComponentIds = [],
+  session
+) {
+  const filter = {
+    moduleId,
+    componentOrder: { $in: componentOrders },
+  };
+
+  if (excludeComponentIds.length > 0) {
+    filter._id = { $nin: excludeComponentIds };
+  }
+
+  return Component.find(filter)
+    .session(session || null)
+    .lean();
+}
+
 export {
   createMenu,
   findAllMenus,
@@ -203,4 +241,6 @@ export {
   findComponentPermissionImpact,
   deleteComponentPermissions,
   deleteComponentById,
+  findComponentsByOrders,
+  findMenuByOrder,
 };

@@ -1,6 +1,26 @@
 
 import { body, param } from "express-validator";
 
+
+function validateUniqueComponentOrders(components) {
+  if (!Array.isArray(components)) {
+    return true;
+  }
+
+  const orders = components.map(
+    (component) => Number(component.componentOrder)
+  );
+
+  if (new Set(orders).size !== orders.length) {
+    throw new Error(
+      "Duplicate component orders are not allowed within a menu"
+    );
+  }
+
+  return true;
+}
+
+
 const menuIdValidation = [
   param("id")
     .isMongoId()
@@ -63,6 +83,8 @@ const createMenuValidation = [
   body("components.*.componentOrder")
     .isInt({ min: 1 })
     .withMessage("Component order must be a positive integer"),
+
+    body("components").custom(validateUniqueComponentOrders),
 ];
 
 // Update menu
@@ -135,6 +157,14 @@ const updateMenuValidation = [
     .if(body("components").exists())
     .isInt({ min: 1 })
     .withMessage("Component order must be a positive integer"),
+
+body("components")
+  .optional()
+  .isArray()
+  .withMessage("Components must be an array"),
+
+body("components").custom(validateUniqueComponentOrders),
+
 ];
 
 // Activate / deactivate menu
@@ -163,6 +193,8 @@ const componentParamsValidation = [
     .isMongoId()
     .withMessage("Invalid component ID"),
 ];
+
+
 
 export {
   createMenuValidation,

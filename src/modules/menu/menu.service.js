@@ -15,8 +15,10 @@ import {
   upsertComponents,
   findComponentsByIds,
   findComponentPermissionImpact,
-    deleteComponentPermissions,
-    deleteComponentById ,
+  deleteComponentPermissions,
+   deleteComponentById ,
+  findComponentsByOrders,
+  findMenuByOrder,
 } from "./menu.repository.js";
 
 // ------------------------------
@@ -98,6 +100,7 @@ function validateComponents(components) {
     throw new ApiError(400, "Components must be an array");
   }
 
+  // Duplicate component keys
   const componentKeys = components.map((component) =>
     component.componentKey.trim().toLowerCase()
   );
@@ -106,6 +109,97 @@ function validateComponents(components) {
     throw new ApiError(
       400,
       "Duplicate component keys are not allowed within a menu"
+    );
+  }
+
+  // Duplicate component orders
+  const componentOrders = components.map(
+    (component) => Number(component.componentOrder)
+  );
+
+  if (new Set(componentOrders).size !== componentOrders.length) {
+    throw new ApiError(
+      400,
+      "Duplicate component orders are not allowed within a menu"
+    );
+  }
+}
+
+// --------------------------------------------------
+// VALIDATE MENU ORDER
+// --------------------------------------------------
+
+async function validateMenuOrder({
+  parentModuleId,
+  moduleOrder,
+  currentMenuId = null,
+  session,
+}) {
+  const existingMenu = await findMenuByOrder(
+    parentModuleId,
+    moduleOrder,
+    currentMenuId,
+    session
+  );
+
+  if (existingMenu) {
+    throw new ApiError(
+      409,
+      `Menu order ${moduleOrder} is already assigned to another menu under this parent`
+    );
+  }
+}
+
+// --------------------------------------------------
+// VALIDATE COMPONENT ORDER
+// --------------------------------------------------
+
+async function validateComponentOrders(
+  moduleId,
+  components,
+  session
+) {
+  if (!components || components.length === 0) {
+    return;
+  }
+
+  const orders = components.map(
+    (component) => Number(component.componentOrder)
+  );
+
+  // Check duplicates inside the incoming request.
+  if (new Set(orders).size !== orders.length) {
+    throw new ApiError(
+      400,
+      "Duplicate component orders are not allowed within a menu"
+    );
+  }
+
+  // Existing components included in this request are being updated.
+  // Exclude them from the database conflict check.
+  const existingComponentIds = components
+    .filter((component) => component._id)
+    .map((component) => component._id);
+
+  const existingComponents = await findComponentsByOrders(
+    moduleId,
+    orders,
+    existingComponentIds,
+    session
+  );
+
+  if (existingComponents.length > 0) {
+    const duplicateOrders = [
+      ...new Set(
+        existingComponents.map(
+          (component) => component.componentOrder
+        )
+      ),
+    ];
+
+    throw new ApiError(
+      409,
+      `Component order already exists: ${duplicateOrders.join(", ")}`
     );
   }
 }
@@ -147,11 +241,33 @@ async function createMenuWithComponents(menuData) {
         session,
       });
 
+      await validateMenuOrder({
+       parentModuleId: menuDetails.parentModuleId,
+       moduleOrder: menuDetails.moduleOrder,
+       session,
+      });
+
       // Create menu
       const menu = await createMenu(
         menuDetails,
         session
       );
+
+      if (components.length > 0) {
+  const componentDocuments = components.map((component) => ({
+    ...component,
+    componentKey: component.componentKey.trim().toLowerCase(),
+    moduleId: menu._id,
+  }));
+
+  await validateComponentOrders(
+    menu._id,
+    componentDocuments,
+    session
+  );
+
+  await createComponents(componentDocuments, session);
+}
 
       // Create associated components
       if (components.length > 0) {
@@ -248,6 +364,16 @@ async function updateMenuWithComponents(menuId, updateData) {
         session,
       });
 
+      const finalModuleOrder =
+  menuDetails.moduleOrder ?? existingMenu.moduleOrder;
+
+await validateMenuOrder({
+  parentModuleId: finalParentModuleId,
+  moduleOrder: finalModuleOrder,
+  currentMenuId: menuId,
+  session,
+});
+
       if (components !== undefined) {
         validateComponents(components);
       }
@@ -277,6 +403,12 @@ async function updateMenuWithComponents(menuId, updateData) {
       );
     }
   }
+
+  await validateComponentOrders(
+  menuId,
+  components,
+  session
+);
 
   await upsertComponents(
     menuId,

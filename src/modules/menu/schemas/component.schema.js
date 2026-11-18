@@ -38,10 +38,10 @@ componentSchema.index(
   { unique: true }
 );
 
-componentSchema.index({
-  moduleId: 1,
-  componentOrder: 1,
-});
+componentSchema.index(
+  { moduleId: 1, componentOrder: 1 },
+  { unique: true }
+);
 
 const Component = mongoose.model(
   "Component",

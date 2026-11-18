@@ -58,10 +58,10 @@ const moduleSchema = new mongoose.Schema(
   }
 );
 
-moduleSchema.index({
-  parentModuleId: 1,
-  moduleOrder: 1,
-});
+moduleSchema.index(
+  { parentModuleId: 1, moduleOrder: 1 },
+  { unique: true }
+);
 
 const Module = mongoose.model("Module", moduleSchema);
 
