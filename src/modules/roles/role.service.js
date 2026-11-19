@@ -19,6 +19,16 @@ const DEFAULT_ROLES = [
   "Front Office",
 ];
 
+// Compare MongoDB IDs safely
+function normalizeId(value) {
+  return value ? value.toString() : null;
+}
+
+// Compare values without treating undefined and null as identical
+function isSameValue(first, second) {
+  return first === second;
+}
+
 // Create default roles if they do not exist
 async function ensureDefaultRoles() {
   await Promise.all(
@@ -66,6 +76,7 @@ async function getRoleDetails(roleId) {
 }
 
 // Update role
+
 async function updateRoleDetails(roleId, updateData) {
   const role = await findRoleById(roleId);
 
@@ -75,52 +86,80 @@ async function updateRoleDetails(roleId, updateData) {
 
   const allowedUpdates = {};
 
+  // Description
   if (updateData.description !== undefined) {
-    allowedUpdates.description = updateData.description;
+    const newDescription = updateData.description.trim();
+    const currentDescription = role.description || "";
+
+    if (!isSameValue(newDescription, currentDescription)) {
+      allowedUpdates.description = newDescription;
+    }
   }
 
+  // Default landing page module
   if (updateData.defaultPageModuleId !== undefined) {
-    allowedUpdates.defaultPageModuleId =
-      updateData.defaultPageModuleId || null;
+    const newModuleId = normalizeId(updateData.defaultPageModuleId);
+    const currentModuleId = normalizeId(role.defaultPageModuleId);
+
+    if (newModuleId !== currentModuleId) {
+      allowedUpdates.defaultPageModuleId =
+        updateData.defaultPageModuleId || null;
+    }
   }
 
   // Role name can only be changed for custom roles
-  if (
-    updateData.roleName !== undefined &&
-    updateData.roleName.trim() !== role.roleName
-  ) {
-    if (role.isSystem) {
-      throw new ApiError(
-        403,
-        "System role names cannot be changed"
-      );
-    }
-
-    const assignedUsers = await countUsersByRoleId(roleId);
-
-    if (assignedUsers > 0) {
-      throw new ApiError(
-        409,
-        "Cannot rename a role that is assigned to users"
-      );
-    }
-
+  if (updateData.roleName !== undefined) {
     const newRoleName = updateData.roleName.trim();
-    const existingRole = await findRoleByName(newRoleName);
 
-    if (existingRole) {
-      throw new ApiError(409, "Role name already exists");
+    if (newRoleName !== role.roleName) {
+      if (role.isSystem) {
+        throw new ApiError(
+          403,
+          "System role names cannot be changed"
+        );
+      }
+
+      const assignedUsers = await countUsersByRoleId(roleId);
+
+      if (assignedUsers > 0) {
+        throw new ApiError(
+          409,
+          "Cannot rename a role that is assigned to users"
+        );
+      }
+
+      const existingRole = await findRoleByName(newRoleName);
+
+      if (existingRole && existingRole._id.toString() !== roleId.toString()) {
+        throw new ApiError(409, "Role name already exists");
+      }
+
+      allowedUpdates.roleName = newRoleName;
     }
-
-    allowedUpdates.roleName = newRoleName;
   }
 
+  // No actual changes detected
   if (Object.keys(allowedUpdates).length === 0) {
-    throw new ApiError(400, "No valid fields provided for update");
+    return {
+      role,
+      changed: false,
+      message: "No changes detected. Role information is already up to date.",
+    };
   }
 
-  return updateRole(roleId, allowedUpdates);
+  const updatedRole = await updateRole(roleId, allowedUpdates);
+
+  if (!updatedRole) {
+    throw new ApiError(404, "Role not found");
+  }
+
+  return {
+    role: updatedRole,
+    changed: true,
+    message: "Role updated successfully.",
+  };
 }
+
 
 // Activate or deactivate a role
 async function changeRoleStatus(roleId, isActive) {
@@ -128,6 +167,15 @@ async function changeRoleStatus(roleId, isActive) {
 
   if (!role) {
     throw new ApiError(404, "Role not found");
+  }
+
+  // Check whether the requested status is already applied
+  if (role.isActive === isActive) {
+    return {
+      role,
+      changed: false,
+      message: `Role is already ${isActive ? "active" : "inactive"}. No changes detected.`,
+    };
   }
 
   if (role.isSystem) {
@@ -148,8 +196,19 @@ async function changeRoleStatus(roleId, isActive) {
     }
   }
 
-  return updateRoleStatus(roleId, isActive);
+  const updatedRole = await updateRoleStatus(roleId, isActive);
+
+  if (!updatedRole) {
+    throw new ApiError(404, "Role not found");
+  }
+
+  return {
+    role: updatedRole,
+    changed: true,
+    message: `Role ${isActive ? "activated" : "deactivated"} successfully.`,
+  };
 }
+
 
 export {
   ensureDefaultRoles,

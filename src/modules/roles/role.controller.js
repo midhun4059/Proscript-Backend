@@ -8,6 +8,7 @@ import {
 } from "./role.service.js";
 
 import { HTTP_STATUS } from "../../constants/httpStatus.js";
+import { sendSuccess } from "../../utils/apiResponse.js";
 
 // Create role
 async function createRoleController(request, response) {
@@ -42,32 +43,39 @@ async function getRoleByIdController(request, response) {
   });
 }
 
-// Update role
 async function updateRoleController(request, response) {
-  const role = await updateRoleDetails(
+  const result = await updateRoleDetails(
     request.params.id,
     request.body
   );
 
-  return response.status(HTTP_STATUS.OK).json({
-    success: true,
-    message: "Role updated successfully",
-    data: role,
-  });
+  return sendSuccess(
+    response,
+    result.message,
+    {
+      role: result.role,
+      changed: result.changed,
+    },
+    HTTP_STATUS.OK,
+  );
 }
 
 // Activate / deactivate role
 async function updateRoleStatusController(request, response) {
-  const role = await changeRoleStatus(
+  const result = await changeRoleStatus(
     request.params.id,
     request.body.isActive
   );
 
-  return response.status(HTTP_STATUS.OK).json({
-    success: true,
-    message: "Role status updated successfully",
-    data: role,
-  });
+  return sendSuccess(
+    response,
+    result.message,
+    {
+      role: result.role,
+      changed: result.changed,
+    },
+    HTTP_STATUS.OK,
+  );
 }
 
 export {

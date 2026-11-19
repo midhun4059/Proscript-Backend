@@ -5,6 +5,7 @@ import { authenticate } from "../../middleware/authenticate.js";
 import { authorizeRoles } from "../../middleware/authorize.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { validateRequest } from "../../middleware/validate.js";
+import { rejectUnknownFields } from "../../middleware/rejectUnknownFields.js";
 
 import {
   createRoleController,
@@ -31,6 +32,11 @@ roleRouter.use(authorizeRoles("Super Admin"));
 roleRouter.post(
   "/",
   createRoleValidation,
+  rejectUnknownFields([
+    "roleName",
+    "description",
+    "defaultPageModuleId",
+  ]),
   validateRequest,
   asyncHandler(createRoleController)
 );
@@ -52,6 +58,11 @@ roleRouter.get(
 // Update role
 roleRouter.patch(
   "/:id",
+  rejectUnknownFields([
+    "roleName",
+    "description",
+    "defaultPageModuleId",
+  ]),
   updateRoleValidation,
   validateRequest,
   asyncHandler(updateRoleController)
@@ -60,6 +71,7 @@ roleRouter.patch(
 // Activate / deactivate role
 roleRouter.patch(
   "/:id/status",
+  rejectUnknownFields(["isActive"]),
   roleStatusValidation,
   validateRequest,
   asyncHandler(updateRoleStatusController)

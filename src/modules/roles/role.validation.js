@@ -23,10 +23,30 @@ const createRoleValidation = [
     .withMessage("Invalid default page module ID"),
 ];
 
+
 const updateRoleValidation = [
   param("id")
     .isMongoId()
     .withMessage("Invalid role ID"),
+
+  body()
+    .custom((value) => {
+      const allowedFields = [
+        "roleName",
+        "description",
+        "defaultPageModuleId",
+      ];
+
+      const hasEditableField = Object.keys(value || {}).some(
+        (field) => allowedFields.includes(field)
+      );
+
+      if (!hasEditableField) {
+        throw new Error("Please provide at least one field to update");
+      }
+
+      return true;
+    }),
 
   body("roleName")
     .optional()
@@ -47,6 +67,7 @@ const updateRoleValidation = [
     .isMongoId()
     .withMessage("Invalid default page module ID"),
 ];
+
 
 const roleIdValidation = [
   param("id")
