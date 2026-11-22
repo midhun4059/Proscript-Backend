@@ -15,7 +15,6 @@ const validRelationships = [
   "Other",
 ];
 
-const validStatuses = ["Active", "Inactive"];
 
 const validateContacts = (contacts) => {
   if (!Array.isArray(contacts)) {
@@ -184,10 +183,10 @@ const getAllPatientsValidation = [
     .isIn(validGenders)
     .withMessage("Invalid gender filter"),
 
-  query("status")
-    .optional()
-    .isIn(validStatuses)
-    .withMessage("Invalid status filter"),
+query("isActive")
+  .optional()
+  .isBoolean()
+  .withMessage("isActive must be true or false"),
 
   query("search")
     .optional()
@@ -200,9 +199,27 @@ const updatePatientStatusValidation = [
     .isMongoId()
     .withMessage("Invalid patient ID"),
 
-  body("status")
-    .isIn(validStatuses)
-    .withMessage("Status must be Active or Inactive"),
+  body("isActive")
+    .exists()
+    .withMessage("isActive is required")
+    .isBoolean()
+    .withMessage("isActive must be a boolean"),
+
+  body().custom((value) => {
+    const allowedFields = ["isActive"];
+
+    const unknownFields = Object.keys(value || {}).filter(
+      (field) => !allowedFields.includes(field)
+    );
+
+    if (unknownFields.length > 0) {
+      throw new Error(
+        `Unknown field(s): ${unknownFields.join(", ")}`
+      );
+    }
+
+    return true;
+  }),
 ];
 
 const deletePatientValidation = [

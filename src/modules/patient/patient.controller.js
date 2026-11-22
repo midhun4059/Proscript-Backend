@@ -70,13 +70,13 @@ async function updatePatientController(request, response) {
 async function updatePatientStatusController(request, response) {
   const patient = await changePatientStatus(
     request.params.id,
-    request.body.status,
+    request.body.isActive,
     request.user.sub
   );
 
   return sendSuccess(
     response,
-    `Patient ${request.body.status.toLowerCase()} successfully`,
+    `Patient ${request.body.isActive ? "activated" : "deactivated"} successfully`,
     patient,
     HTTP_STATUS.OK
   );

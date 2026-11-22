@@ -38,7 +38,7 @@ function escapeRegex(value) {
   }
 
   return Patient.findOne(filter)
-    .select("_id patientCode fullName dateOfBirth gender phoneNumber")
+    .select("_id patientCode fullName dateOfBirth gender phoneNumber isActive")
     .lean();
 }
 
@@ -79,7 +79,7 @@ async function findPatientContacts(patientId) {
   return PatientContact.find({ patientId })
     .populate(
       "relatedPatientId",
-      "patientCode fullName phoneNumber status"
+      "patientCode fullName phoneNumber isActive"
     )
     .sort({ isPrimary: -1, createdAt: 1 })
     .lean();
@@ -92,7 +92,7 @@ async function findLinkedPatients(patientId) {
   })
     .populate(
       "patientId",
-      "patientCode fullName dateOfBirth age gender phoneNumber status"
+      "patientCode fullName dateOfBirth age gender phoneNumber isActive"
     )
     .lean();
 }
@@ -186,11 +186,7 @@ async function replacePatientContacts(
 }
 
 // Update patient status
-async function updatePatientStatus(
-  patientId,
-  status,
-  updatedBy
-) {
+async function updatePatientStatus(patientId, isActive, updatedBy) {
   return Patient.findOneAndUpdate(
     {
       _id: patientId,
@@ -198,7 +194,7 @@ async function updatePatientStatus(
     },
     {
       $set: {
-        status,
+        isActive,
         updatedBy,
       },
     },
@@ -219,7 +215,7 @@ async function deletePatient(patientId, deletedBy, session) {
     {
       $set: {
         isDeleted: true,
-        status: "Inactive",
+        isActive  : false,
         deletedAt: new Date(),
         deletedBy,
       },

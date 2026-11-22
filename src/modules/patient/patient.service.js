@@ -20,7 +20,10 @@ import {
   deletePatient as deletePatientRecord,
 } from "./patient.repository.js";
 
-import { Patient } from "./patient.schema.js";
+import {
+  Patient,
+  PatientContact,
+} from "./patient.schema.js";
 
 // Validate MongoDB ID
 function validatePatientId(patientId) {
@@ -35,6 +38,73 @@ function normalizePhone(phoneNumber) {
 
   return phoneNumber.replace(/[\s()-]/g, "").trim();
 }
+
+
+function normalizeComparableValue(value) {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+
+  if (value instanceof Date) {
+    return value.getTime();
+  }
+
+  return value;
+}
+
+function isSamePatientValue(currentValue, newValue) {
+  const current = normalizeComparableValue(currentValue);
+  const incoming = normalizeComparableValue(newValue);
+
+  return current === incoming;
+}
+
+// Compare family contacts without comparing MongoDB-generated fields.
+function normalizeContact(contact) {
+  return {
+    relatedPatientId: contact.relatedPatientId
+      ? contact.relatedPatientId.toString()
+      : null,
+
+    contactName: contact.contactName?.trim() || "",
+
+    relationshipToPatient:
+      contact.relationshipToPatient || "Other",
+
+    phoneNumber: normalizePhone(contact.phoneNumber),
+
+    isPrimary: Boolean(contact.isPrimary),
+
+    canReceiveReminders: Boolean(
+      contact.canReceiveReminders
+    ),
+
+    consentForReminders: Boolean(
+      contact.consentForReminders
+    ),
+  };
+}
+
+function areContactsEqual(existingContacts, newContacts) {
+  if (existingContacts.length !== newContacts.length) {
+    return false;
+  }
+
+  const existing = existingContacts
+    .map(normalizeContact)
+    .sort((a, b) =>
+      JSON.stringify(a).localeCompare(JSON.stringify(b))
+    );
+
+  const incoming = newContacts
+    .map(normalizeContact)
+    .sort((a, b) =>
+      JSON.stringify(a).localeCompare(JSON.stringify(b))
+    );
+
+  return JSON.stringify(existing) === JSON.stringify(incoming);
+}
+
 
 // Validate and prepare contacts
 async function prepareContacts(patientId, contacts = [], session) {
@@ -212,6 +282,7 @@ async function createNewPatient(patientData, createdBy) {
 // GET ALL PATIENTS
 async function getAllPatients(query) {
   const page = Math.max(Number(query.page) || 1, 1);
+
   const limit = Math.min(
     Math.max(Number(query.limit) || 10, 1),
     100
@@ -223,14 +294,17 @@ async function getAllPatients(query) {
     isDeleted: false,
   };
 
-  if (query.status) {
-    filter.status = query.status;
+  // Filter by active/inactive patients
+  if (query.isActive !== undefined) {
+    filter.isActive = query.isActive === "true";
   }
 
+  // Filter by gender
   if (query.gender) {
     filter.gender = query.gender;
   }
 
+  // Search patients
   if (query.search?.trim()) {
     const search = query.search.trim();
 
@@ -276,12 +350,13 @@ async function getPatientById(patientId) {
 }
 
 // UPDATE PATIENT
+
 async function updatePatientById(patientId, updateData, updatedBy) {
   validatePatientId(patientId);
 
   const session = await mongoose.startSession();
 
-  let result;
+  let changed = false;
 
   try {
     await session.withTransaction(async () => {
@@ -299,61 +374,156 @@ async function updatePatientById(patientId, updateData, updatedBy) {
         ...details
       } = updateData;
 
-      const updateFields = {
-        ...details,
-        updatedBy,
-      };
+      const changedFields = {};
 
-      if (details.phoneNumber !== undefined) {
-        updateFields.phoneNumber = normalizePhone(
-          details.phoneNumber
-        );
+      // Compare only the fields supplied in the request.
+      for (const [field, incomingValue] of Object.entries(details)) {
+        let currentValue = existingPatient[field];
+        let newValue = incomingValue;
+
+        // Normalize phone numbers before comparison.
+        if (field === "phoneNumber") {
+          currentValue = normalizePhone(currentValue);
+          newValue = normalizePhone(newValue);
+        }
+
+        // Compare dates by their timestamps.
+        if (field === "dateOfBirth") {
+          currentValue = currentValue
+            ? new Date(currentValue).getTime()
+            : null;
+
+          newValue = newValue
+            ? new Date(newValue).getTime()
+            : null;
+        }
+
+        // Normalize age to a number.
+        if (field === "age") {
+          currentValue =
+            currentValue === null || currentValue === undefined
+              ? null
+              : Number(currentValue);
+
+          newValue =
+            newValue === null || newValue === ""
+              ? null
+              : Number(newValue);
+        }
+
+        // Normalize optional empty values.
+        if (field === "phoneNumber" || field === "dateOfBirth") {
+          currentValue = currentValue || null;
+          newValue = newValue || null;
+        }
+
+        if (field === "fullName" || field === "address") {
+          currentValue = currentValue?.trim() || "";
+          newValue = newValue?.trim() || "";
+        }
+
+        if (!isSamePatientValue(currentValue, newValue)) {
+          changedFields[field] = incomingValue;
+        }
       }
 
-      result = await updatePatient(
-        patientId,
-        updateFields,
-        session
-      );
+      // Check family contacts if the contacts key was supplied.
+      let contactsChanged = false;
+      let preparedContacts = [];
 
       if (contacts !== undefined) {
-        const preparedContacts = await prepareContacts(
+        preparedContacts = await prepareContacts(
           patientId,
           contacts,
           session
         );
 
+        const existingContacts = await PatientContact.find({
+          patientId,
+        })
+          .session(session)
+          .lean();
+
+        contactsChanged = !areContactsEqual(
+          existingContacts,
+          preparedContacts
+        );
+      }
+
+      // No patient details or contacts have changed.
+      if (
+        Object.keys(changedFields).length === 0 &&
+        !contactsChanged
+      ) {
+        changed = false;
+        return;
+      }
+
+      // Update patient details only if something changed.
+      if (Object.keys(changedFields).length > 0) {
+        const updateFields = {
+          ...changedFields,
+          updatedBy,
+        };
+
+        if (changedFields.phoneNumber !== undefined) {
+          updateFields.phoneNumber = normalizePhone(
+            changedFields.phoneNumber
+          );
+        }
+
+        await updatePatient(
+          patientId,
+          updateFields,
+          session
+        );
+      }
+
+      // Replace contacts only if their actual data changed.
+      if (contactsChanged) {
         await replacePatientContacts(
           patientId,
           preparedContacts,
           session
         );
       }
+
+      changed = true;
     });
 
     const patient = await findPatientById(patientId);
 
-    return attachPatientRelationships(patient);
+    if (!patient) {
+      throw new ApiError(404, "Patient not found");
+    }
+
+    const patientWithRelationships =
+      await attachPatientRelationships(patient);
+
+    return {
+      patient: patientWithRelationships,
+      changed,
+      message: changed
+        ? "Patient updated successfully."
+        : "No changes detected. Patient information is already up to date.",
+    };
   } finally {
     await session.endSession();
   }
 }
 
+
 // ACTIVATE / DEACTIVATE PATIENT
-async function changePatientStatus(
-  patientId,
-  status,
-  updatedBy
-) {
+async function changePatientStatus(patientId, isActive, updatedBy) {
   validatePatientId(patientId);
 
-  if (!["Active", "Inactive"].includes(status)) {
-    throw new ApiError(400, "Invalid patient status");
+  if (typeof isActive !== "boolean") {
+    throw new ApiError(400, "isActive must be a boolean");
   }
 
   const patient = await updatePatientStatusRecord(
     patientId,
-    status,
+    isActive,
     updatedBy
   );
 
@@ -363,7 +533,6 @@ async function changePatientStatus(
 
   return patient;
 }
-
 // DELETE PATIENT (SOFT DELETE)
 async function removePatient(patientId, deletedBy) {
   validatePatientId(patientId);

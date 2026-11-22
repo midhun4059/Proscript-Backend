@@ -69,7 +69,6 @@ router.patch(
     "gender",
     "phoneNumber",
     "address",
-    "status",
     "contacts",
   ]),
   updatePatientValidation,
@@ -81,6 +80,7 @@ router.patch(
 router.patch(
   "/:id/status",
   authorizeRoles("Super Admin", "Doctor", "Front Office"),
+  rejectUnknownFields(["isActive"]),
   updatePatientStatusValidation,
   validateRequest,
   asyncHandler(updatePatientStatusController)

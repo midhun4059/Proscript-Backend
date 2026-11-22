@@ -50,11 +50,10 @@ const patientSchema = new mongoose.Schema(
       default: "",
     },
 
-    status: {
-      type: String,
-      enum: ["Active", "Inactive"],
-      default: "Active",
-    },
+ isActive: {
+  type: Boolean,
+  default: true,
+},
 
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -112,7 +111,7 @@ patientSchema.virtual("calculatedAge").get(function () {
 // Search indexes
 patientSchema.index({ fullName: 1 });
 patientSchema.index({ phoneNumber: 1 });
-patientSchema.index({ status: 1 });
+patientSchema.index({ isActive: 1 });
 patientSchema.index({ isDeleted: 1 });
 
 // Patient contact / family relationship
