@@ -10,6 +10,7 @@ import { menuRouter } from "./modules/menu/index.js";
 import { roleRouter } from "./modules/roles/index.js";
 import {patientRoutes } from "./modules/patient/patient.routes.js";
 import { doctorRouter } from "./modules/doctor/doctor.routes.js";
+import { appointmentRoutes } from "./modules/appointments/appointment.routes.js";
 import { permissionRouter } from "./modules/permissions/permission.routes.js";
 import {
   notFoundHandler,
@@ -45,6 +46,7 @@ app.use("/api/roles", roleRouter);
 app.use("/api/permissions", permissionRouter);
 app.use("/api/patients", patientRoutes);
 app.use("/api/doctors", doctorRouter);
+app.use("/api/appointments", appointmentRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
