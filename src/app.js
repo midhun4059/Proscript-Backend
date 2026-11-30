@@ -11,6 +11,8 @@ import { roleRouter } from "./modules/roles/index.js";
 import {patientRoutes } from "./modules/patient/patient.routes.js";
 import { doctorRouter } from "./modules/doctor/doctor.routes.js";
 import { appointmentRoutes } from "./modules/appointments/appointment.routes.js";
+import { stockItemRoutes } from "./modules/stock/stock-item/stock-item.routes.js";
+import { stockBatchRoutes } from "./modules/stock/stock-batches/stock-batch.routes.js";
 import { permissionRouter } from "./modules/permissions/permission.routes.js";
 import {
   notFoundHandler,
@@ -47,6 +49,8 @@ app.use("/api/permissions", permissionRouter);
 app.use("/api/patients", patientRoutes);
 app.use("/api/doctors", doctorRouter);
 app.use("/api/appointments", appointmentRoutes);
+app.use("/api/stock-items", stockItemRoutes);
+app.use("/api/stock-batches", stockBatchRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 

@@ -1,10 +1,9 @@
 
 import {
   Patient,
-  PatientContact,
-  Counter,
+  PatientContact
 } from "./patient.schema.js";
-
+import { getNextSequence } from "../../utils/counter.utils.js";
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -43,18 +42,11 @@ function escapeRegex(value) {
 }
 
 // Generate patient code
-async function generatePatientCode(session) {
-  const counter = await Counter.findOneAndUpdate(
-    { _id: "patientCode" },
-    { $inc: { sequence: 1 } },
-    {
-      new: true,
-      upsert: true,
-      session,
-    }
-  );
 
-  return `PAT-${String(counter.sequence).padStart(6, "0")}`;
+async function generatePatientCode(session) {
+  const sequence = await getNextSequence("patientCode", session);
+
+  return `PAT-${String(sequence).padStart(6, "0")}`;
 }
 
 // Create patient

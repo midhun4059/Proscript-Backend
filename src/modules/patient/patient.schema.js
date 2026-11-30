@@ -182,23 +182,6 @@ const patientContactSchema = new mongoose.Schema(
 patientContactSchema.index({ patientId: 1 });
 patientContactSchema.index({ relatedPatientId: 1 });
 
-const counterSchema = new mongoose.Schema(
-  {
-    _id: {
-      type: String,
-      required: true,
-    },
-
-    sequence: {
-      type: Number,
-      default: 0,
-    },
-  },
-  {
-    versionKey: false,
-  }
-);
-
 const Patient = mongoose.model("Patient", patientSchema);
 
 const PatientContact = mongoose.model(
@@ -206,6 +189,4 @@ const PatientContact = mongoose.model(
   patientContactSchema
 );
 
-const Counter = mongoose.model("Counter", counterSchema);
-
-export { Patient, PatientContact, Counter };
+export { Patient, PatientContact };
