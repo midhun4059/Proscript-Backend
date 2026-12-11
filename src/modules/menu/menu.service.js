@@ -228,48 +228,29 @@ async function createMenuWithComponents(menuData) {
 
   try {
     await session.withTransaction(async () => {
-      const {
-        components,
-        ...menuDetails
-      } = menuData;
+      const { components, ...menuDetails } = menuData;
 
+      // 1. Validate component data
       validateComponents(components);
 
+      // 2. Validate parent menu
       await validateParentMenu({
         menuType: menuDetails.menuType,
         parentModuleId: menuDetails.parentModuleId,
         session,
       });
 
+      // 3. Validate menu order
       await validateMenuOrder({
-       parentModuleId: menuDetails.parentModuleId,
-       moduleOrder: menuDetails.moduleOrder,
-       session,
+        parentModuleId: menuDetails.parentModuleId,
+        moduleOrder: menuDetails.moduleOrder,
+        session,
       });
 
-      // Create menu
-      const menu = await createMenu(
-        menuDetails,
-        session
-      );
+      // 4. Create menu
+      const menu = await createMenu(menuDetails, session);
 
-      if (components.length > 0) {
-  const componentDocuments = components.map((component) => ({
-    ...component,
-    componentKey: component.componentKey.trim().toLowerCase(),
-    moduleId: menu._id,
-  }));
-
-  await validateComponentOrders(
-    menu._id,
-    componentDocuments,
-    session
-  );
-
-  await createComponents(componentDocuments, session);
-}
-
-      // Create associated components
+      // 5. Create associated components ONCE
       if (components.length > 0) {
         const componentDocuments = components.map(
           (component) => ({
@@ -281,13 +262,25 @@ async function createMenuWithComponents(menuData) {
           })
         );
 
+        // 6. Validate component orders
+        await validateComponentOrders(
+          menu._id,
+          componentDocuments,
+          session
+        );
+
+        // 7. Insert components ONCE
         await createComponents(
           componentDocuments,
           session
         );
       }
 
-      result = await attachComponentsToMenu(menu.toObject(), session);
+      // 8. Return menu with components
+      result = await attachComponentsToMenu(
+        menu.toObject(),
+        session
+      );
     });
 
     return result;

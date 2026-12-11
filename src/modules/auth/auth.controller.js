@@ -1,5 +1,6 @@
 
 import { login, refreshToken, logout } from "./auth.service.js";
+import { getRolePermissions } from "../permissions/permission.service.js";
 import { sendSuccess } from "../../utils/apiResponse.js";
 import { HTTP_STATUS } from "../../constants/httpStatus.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
@@ -80,8 +81,22 @@ const logoutController = asyncHandler(async (request, response) => {
   );
 });
 
+const mePermissionsController = asyncHandler(async (request, response) => {
+  // The access token identifies the user; permissions are resolved from the
+  // role attached to that token.
+  const data = await getRolePermissions(request.user.roleId);
+
+  return sendSuccess(
+    response,
+    "Permissions fetched successfully",
+    data,
+    HTTP_STATUS.OK,
+  );
+});
+
 export {
   loginController,
   refreshTokenController,
   logoutController,
+  mePermissionsController,
 };
