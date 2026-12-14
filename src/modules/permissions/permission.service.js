@@ -436,9 +436,50 @@ async function updateRolePermissions(roleId, permissions) {
   }
 }
 
+// --------------------------------------------------
+// CURRENT USER NAVIGATION PERMISSIONS (LEAN SHAPE)
+// --------------------------------------------------
+// The application shell only needs the menu metadata and, per component,
+// the permission key and whether it is enabled. Component IDs, names and
+// order stay in getRolePermissions() for the Super Admin permission matrix.
+function toNavigationPermissions({
+  role,
+  permissionConfigured,
+  isLocked,
+  menus,
+}) {
+  return {
+    role: {
+      _id: role._id,
+      roleName: role.roleName,
+      defaultPageModuleId: role.defaultPageModuleId ?? null,
+    },
+
+    permissionConfigured,
+    isLocked,
+
+    menus: menus.map((module) => ({
+      _id: module._id,
+      moduleName: module.moduleName,
+      moduleKey: module.moduleKey,
+      moduleUrl: module.moduleUrl,
+      moduleIcon: module.moduleIcon,
+      menuType: module.menuType,
+      parentModuleId: module.parentModuleId,
+      moduleOrder: module.moduleOrder,
+
+      components: module.components.map((component) => ({
+        componentKey: component.componentKey,
+        isEnabled: component.isEnabled,
+      })),
+    })),
+  };
+}
+
 export {
   getPermissionRoles,
   getRolePermissions,
+  toNavigationPermissions,
   createRolePermissions,
   updateRolePermissions,
 };

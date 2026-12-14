@@ -1,6 +1,9 @@
 
 import { login, refreshToken, logout } from "./auth.service.js";
-import { getRolePermissions } from "../permissions/permission.service.js";
+import {
+  getRolePermissions,
+  toNavigationPermissions,
+} from "../permissions/permission.service.js";
 import { sendSuccess } from "../../utils/apiResponse.js";
 import { HTTP_STATUS } from "../../constants/httpStatus.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
@@ -84,7 +87,11 @@ const logoutController = asyncHandler(async (request, response) => {
 const mePermissionsController = asyncHandler(async (request, response) => {
   // The access token identifies the user; permissions are resolved from the
   // role attached to that token.
-  const data = await getRolePermissions(request.user.roleId);
+  const permissions = await getRolePermissions(request.user.roleId);
+
+  // Send the lean navigation shape; the full component records are only
+  // exposed through the Super Admin permission-management routes.
+  const data = toNavigationPermissions(permissions);
 
   return sendSuccess(
     response,

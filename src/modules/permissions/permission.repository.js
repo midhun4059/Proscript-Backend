@@ -17,7 +17,8 @@ const Component = mongoose.model("Component");
 
 async function findAllRoles() {
   return Role.find({})
-    .select("_id roleName description isSystem isActive")
+    .select("_id roleName description isSystem isActive defaultPageModuleId")
+    .populate("defaultPageModuleId", "moduleName moduleUrl")
     .sort({ createdAt: 1 })
     .lean();
 }

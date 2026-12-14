@@ -48,6 +48,7 @@ router.post(
 // View Users - Permission based
 router.get(
   "/",
+    authorizeRoles("Super Admin","Front Office"),
   requirePermission("user_management", "user_table"),
   asyncHandler(getAllUsersController)
 );
