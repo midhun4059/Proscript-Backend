@@ -1,4 +1,6 @@
 
+import crypto from "node:crypto";
+
 import { ApiError } from "../../utils/apiError.js";
 
 import {
@@ -8,6 +10,7 @@ import {
 import {
   createDoctor as saveDoctor,
   findDoctorById,
+  findDoctorByPublicId,
   findDoctorByUserId,
   findDoctorByRegistrationNumber,
   findAllDoctors,
@@ -15,6 +18,30 @@ import {
   updateDoctor as updateDoctorRecord,
   updateDoctorStatus as updateDoctorStatusRecord,
 } from "./doctor.repository.js";
+
+function createDoctorPublicId() {
+  return `doc_${crypto.randomUUID()}`;
+}
+
+async function resolveDoctorByIdentifier(doctorId) {
+  const byPublicId = await findDoctorByPublicId(doctorId);
+  if (byPublicId) {
+    return byPublicId;
+  }
+
+  const byMongoId = await findDoctorById(doctorId);
+  if (!byMongoId) {
+    return null;
+  }
+
+  // Backfill opaque publicId for legacy records so URLs don't expose Mongo IDs.
+  if (!byMongoId.publicId) {
+    await updateDoctorRecord(byMongoId._id, { publicId: createDoctorPublicId() });
+    return findDoctorById(byMongoId._id);
+  }
+
+  return byMongoId;
+}
 
 // Create Doctor
 async function createDoctor(doctorData, currentUserId) {
@@ -77,8 +104,9 @@ async function createDoctor(doctorData, currentUserId) {
     );
   }
 
-  // 7. Create Doctor profile
+  // 7. Create Doctor profile (publicId is the opaque URL identifier)
   const doctor = await saveDoctor({
+    publicId: createDoctorPublicId(),
     userId,
     registrationNumber: normalizedRegistrationNumber,
     qualification: qualification.trim(),
@@ -120,64 +148,63 @@ async function getAllDoctors(query) {
     };
   }
 
-  // Search doctor-specific fields
+  // Search doctor-specific fields and linked user name/email.
   if (query.search?.trim()) {
     const search = query.search.trim();
+    const regex = { $regex: search, $options: "i" };
+
+    const { User } = await import("../users/user.schema.js");
+    const matchedUsers = await User.find({
+      $or: [{ fullName: regex }, { email: regex }],
+    })
+      .select("_id")
+      .lean();
+    const matchedUserIds = matchedUsers.map((user) => user._id);
 
     filter.$or = [
-      {
-        registrationNumber: {
-          $regex: search,
-          $options: "i",
-        },
-      },
-      {
-        qualification: {
-          $regex: search,
-          $options: "i",
-        },
-      },
-      {
-        specialization: {
-          $regex: search,
-          $options: "i",
-        },
-      },
-      {
-        phoneNumber: {
-          $regex: search,
-          $options: "i",
-        },
-      },
+      { registrationNumber: regex },
+      { qualification: regex },
+      { specialization: regex },
+      { phoneNumber: regex },
+      ...(matchedUserIds.length > 0 ? [{ userId: { $in: matchedUserIds } }] : []),
     ];
   }
 
-  const [doctors, totalDoctors] = await Promise.all([
-    findAllDoctors({
-      filter,
-      skip,
-      limit,
-      sort: { createdAt: -1 },
-    }),
+  const [doctors, filteredTotalDoctors, activeDoctors, totalDoctorsOverall] =
+    await Promise.all([
+      findAllDoctors({
+        filter,
+        skip,
+        limit,
+        sort: { createdAt: -1 },
+      }),
 
-    countDoctors(filter),
-  ]);
+      countDoctors(filter),
+      countDoctors({ isActive: true }),
+      countDoctors({}),
+    ]);
 
   return {
     doctors,
     pagination: {
-      totalDoctors,
+      totalDoctors: filteredTotalDoctors,
       currentPage: page,
-      totalPages: Math.ceil(totalDoctors / limit),
+      totalPages: Math.ceil(filteredTotalDoctors / limit),
       limit,
+    },
+    // Global totals for cards; independent of search/filter/page.
+    summary: {
+      totalDoctors: totalDoctorsOverall,
+      activeDoctors,
+      inactiveDoctors: Math.max(totalDoctorsOverall - activeDoctors, 0),
     },
   };
 }
 
 
-// Get Doctor by ID
+// Get Doctor by ID (publicId preferred; Mongo _id supported for backward compat)
 async function getDoctorById(doctorId) {
-  const doctor = await findDoctorById(doctorId);
+  const doctor = await resolveDoctorByIdentifier(doctorId);
 
   if (!doctor) {
     throw new ApiError(404, "Doctor not found");
@@ -190,7 +217,7 @@ async function getDoctorById(doctorId) {
 // Update Doctor details
 async function updateDoctor(doctorId, updateData, currentUserId) {
   // 1. Check whether Doctor exists
-  const existingDoctor = await findDoctorById(doctorId);
+  const existingDoctor = await resolveDoctorByIdentifier(doctorId);
 
   if (!existingDoctor) {
     throw new ApiError(404, "Doctor not found");
@@ -252,7 +279,7 @@ async function updateDoctor(doctorId, updateData, currentUserId) {
 
   // 4. Update Doctor
   const updatedDoctor = await updateDoctorRecord(
-    doctorId,
+    existingDoctor._id,
     allowedUpdates
   );
 
@@ -271,7 +298,7 @@ async function updateDoctorStatus(
   currentUserId
 ) {
   // 1. Check whether Doctor exists
-  const existingDoctor = await findDoctorById(doctorId);
+  const existingDoctor = await resolveDoctorByIdentifier(doctorId);
 
   if (!existingDoctor) {
     throw new ApiError(404, "Doctor not found");
@@ -279,7 +306,7 @@ async function updateDoctorStatus(
 
   // 2. Update Doctor status only
   const updatedDoctor = await updateDoctorStatusRecord(
-    doctorId,
+    existingDoctor._id,
     isActive,
     currentUserId
   );

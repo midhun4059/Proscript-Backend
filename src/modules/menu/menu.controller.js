@@ -26,7 +26,7 @@ async function createMenuController(request, response) {
 
 // Get all menus with components
 async function getAllMenusController(request, response) {
-  const menus = await getAllMenus();
+  const menus = await getAllMenus(request.query);
 
   return sendSuccess(
     response,

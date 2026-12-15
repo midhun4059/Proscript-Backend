@@ -3,6 +3,7 @@ import { ApiError } from "../../utils/apiError.js";
 
 import {
   findAllRoles,
+  countRoles,
   findRoleById,
 
   findActiveModulesWithComponents,
@@ -184,11 +185,53 @@ const components = await findComponentsByIds(
 // GET ALL ROLES FOR PERMISSION MANAGEMENT
 // --------------------------------------------------
 
-async function getPermissionRoles() {
-  const [roles, permissionCounts] = await Promise.all([
-    findAllRoles(),
-    findPermissionCountsByRoleIds(),
-  ]);
+async function getPermissionRoles(query = {}) {
+  const rawPage = Number(query.page);
+  const rawLimit = Number(query.limit);
+  // Only paginated object when page is explicitly requested (keeps callers expecting array compatible).
+  const hasPagination = Number.isFinite(rawPage) && rawPage > 0;
+
+  const page = hasPagination ? Math.floor(rawPage) : 1;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(Math.floor(rawLimit), 100)
+      : undefined;
+  const skip = limit ? (page - 1) * limit : 0;
+
+  let isActive;
+  if (query.isActive !== undefined) {
+    if (query.isActive === "true") isActive = true;
+    else if (query.isActive === "false") isActive = false;
+  }
+
+  const filters = {
+    search: typeof query.search === "string" ? query.search : undefined,
+    isActive,
+    skip,
+    limit,
+  };
+
+  const listFilter = {
+    ...(typeof isActive === "boolean" ? { isActive } : {}),
+    ...(filters.search?.trim()
+      ? {
+          $or: [
+            { roleName: { $regex: filters.search.trim(), $options: "i" } },
+            { description: { $regex: filters.search.trim(), $options: "i" } },
+          ],
+        }
+      : {}),
+  };
+
+  const [roles, permissionCounts, filteredTotalRoles, activeRoles, totalRoles, allRolesForSummary] =
+    await Promise.all([
+      findAllRoles(filters),
+      findPermissionCountsByRoleIds(),
+      hasPagination ? countRoles(listFilter) : Promise.resolve(0),
+      hasPagination ? countRoles({ isActive: true }) : Promise.resolve(0),
+      hasPagination ? countRoles({}) : Promise.resolve(0),
+      hasPagination ? findAllRoles({}) : Promise.resolve([]),
+    ]);
 
   const permissionCountMap = new Map(
     permissionCounts.map((item) => [
@@ -197,23 +240,46 @@ async function getPermissionRoles() {
     ])
   );
 
-  return roles.map((role) => {
+  const mapRole = (role) => {
     const superAdmin = isSuperAdmin(role);
-
-    const permissionCount = permissionCountMap.get(
-      role._id.toString()
-    ) || 0;
+    const permissionCount = permissionCountMap.get(role._id.toString()) || 0;
 
     return {
       ...role,
-
       permissionCount,
-
       permissionConfigured: superAdmin || permissionCount > 0,
-
       isLocked: superAdmin,
     };
-  });
+  };
+
+  const mapped = roles.map(mapRole);
+
+  if (!hasPagination) {
+    return mapped;
+  }
+
+  const configuredRoles = allRolesForSummary.reduce((count, role) => {
+    const superAdmin = isSuperAdmin(role);
+    const permissionCount = permissionCountMap.get(role._id.toString()) || 0;
+    return superAdmin || permissionCount > 0 ? count + 1 : count;
+  }, 0);
+
+  return {
+    roles: mapped,
+    pagination: {
+      totalRoles: filteredTotalRoles,
+      currentPage: page,
+      totalPages: limit ? Math.max(Math.ceil(filteredTotalRoles / limit), 1) : 1,
+      limit: limit ?? filteredTotalRoles,
+    },
+    summary: {
+      totalRoles,
+      activeRoles,
+      inactiveRoles: Math.max(totalRoles - activeRoles, 0),
+      configuredRoles,
+      pendingRoles: Math.max(totalRoles - configuredRoles, 0),
+    },
+  };
 } 
 
 // --------------------------------------------------

@@ -5,6 +5,7 @@ import {
   upsertDefaultRole,
   findRoleById,
   findAllRoles,
+  countRoles,
   updateRole,
   updateRoleStatus,
 } from "./role.repository.js";
@@ -59,9 +60,70 @@ async function createNewRole(roleData) {
   return role;
 }
 
-// Get all roles
-async function getAllRoles() {
-  return findAllRoles();
+// Get all roles (supports optional search/status/pagination; backward-compatible)
+async function getAllRoles(query = {}) {
+  const rawPage = Number(query.page);
+  const rawLimit = Number(query.limit);
+  // Only paginated object when page is explicitly requested (keeps /roles array shape for pickers).
+  const hasPagination = Number.isFinite(rawPage) && rawPage > 0;
+
+  const page = hasPagination ? Math.floor(rawPage) : 1;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(Math.floor(rawLimit), 100)
+      : undefined;
+  const skip = limit ? (page - 1) * limit : 0;
+
+  let isActive;
+  if (query.isActive !== undefined) {
+    if (query.isActive === "true") isActive = true;
+    else if (query.isActive === "false") isActive = false;
+  }
+
+  const filters = {
+    search: typeof query.search === "string" ? query.search : undefined,
+    isActive,
+    skip,
+    limit,
+  };
+
+  if (!hasPagination) {
+    return findAllRoles(filters);
+  }
+
+  const listFilter = {
+    ...(typeof isActive === "boolean" ? { isActive } : {}),
+    ...(filters.search?.trim()
+      ? {
+          $or: [
+            { roleName: { $regex: filters.search.trim(), $options: "i" } },
+            { description: { $regex: filters.search.trim(), $options: "i" } },
+          ],
+        }
+      : {}),
+  };
+
+  const [roles, filteredTotalRoles, activeRoles, totalRoles] = await Promise.all([
+    findAllRoles(filters),
+    countRoles(listFilter),
+    countRoles({ isActive: true }),
+    countRoles({}),
+  ]);
+
+  return {
+    roles,
+    pagination: {
+      totalRoles: filteredTotalRoles,
+      currentPage: page,
+      totalPages: limit ? Math.max(Math.ceil(filteredTotalRoles / limit), 1) : 1,
+      limit: limit ?? filteredTotalRoles,
+    },
+    summary: {
+      totalRoles,
+      activeRoles,
+      inactiveRoles: Math.max(totalRoles - activeRoles, 0),
+    },
+  };
 }
 
 // Get role by ID

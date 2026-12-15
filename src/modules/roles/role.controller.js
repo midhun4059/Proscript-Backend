@@ -23,7 +23,7 @@ async function createRoleController(request, response) {
 
 // Get all roles
 async function getAllRolesController(request, response) {
-  const roles = await getAllRoles();
+  const roles = await getAllRoles(request.query);
 
   return response.status(HTTP_STATUS.OK).json({
     success: true,

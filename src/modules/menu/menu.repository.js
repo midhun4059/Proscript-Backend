@@ -15,12 +15,44 @@ function createMenu(menuData, session) {
   );
 }
 
-// Get all menus
-function findAllMenus(session) {
-  return Module.find()
+// Get all menus (optional filters/pagination)
+function findAllMenus({ isActive, menuType, search, skip = 0, limit } = {}, session) {
+  const filter = {};
+
+  if (typeof isActive === "boolean") {
+    filter.isActive = isActive;
+  }
+
+  if (menuType === "primary" || menuType === "secondary") {
+    filter.menuType = menuType;
+  }
+
+  if (search?.trim()) {
+    const regex = { $regex: search.trim(), $options: "i" };
+    filter.$or = [
+      { moduleName: regex },
+      { moduleKey: regex },
+      { moduleUrl: regex },
+    ];
+  }
+
+  let query = Module.find(filter)
     .session(session || null)
-    .sort({ parentModuleId: 1, moduleOrder: 1 })
-    .lean();
+    .sort({ parentModuleId: 1, moduleOrder: 1 });
+
+  if (typeof skip === "number" && skip > 0) {
+    query = query.skip(skip);
+  }
+
+  if (typeof limit === "number" && limit > 0) {
+    query = query.limit(limit);
+  }
+
+  return query.lean();
+}
+
+function countMenus(filter = {}) {
+  return Module.countDocuments(filter);
 }
 
 // Get menu by ID
@@ -243,4 +275,5 @@ export {
   deleteComponentById,
   findComponentsByOrders,
   findMenuByOrder,
+  countMenus,
 };

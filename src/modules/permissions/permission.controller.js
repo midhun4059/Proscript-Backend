@@ -9,7 +9,7 @@ import {
 
 //in this role route the resposne only comes with role name  .Add count of permissions for each role in the response. This will help the frontend to show the number of permissions configured for each role.
 async function getPermissionRolesController(request, response) {
-  const roles = await getPermissionRoles();
+  const roles = await getPermissionRoles(request.query);
 
   return response.status(200).json({
     success: true,

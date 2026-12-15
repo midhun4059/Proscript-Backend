@@ -1,8 +1,19 @@
 
 import mongoose from "mongoose";
+import crypto from "node:crypto";
 
 const doctorSchema = new mongoose.Schema(
   {
+    // Opaque public identifier used in URLs/API routes (do not expose Mongo _id).
+    publicId: {
+      type: String,
+      default: () => `doc_${crypto.randomUUID()}`,
+      unique: true,
+      sparse: true,
+      index: true,
+      trim: true,
+    },
+
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

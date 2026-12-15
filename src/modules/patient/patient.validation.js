@@ -66,6 +66,28 @@ const validateContacts = (contacts) => {
   return true;
 };
 
+const validateDiagnosis = (diagnosis) => {
+  if (!Array.isArray(diagnosis)) {
+    throw new Error("Diagnosis must be an array of strings");
+  }
+
+  for (const item of diagnosis) {
+    if (typeof item !== "string") {
+      throw new Error("Each diagnosis must be a string");
+    }
+
+    if (!item.trim()) {
+      throw new Error("Diagnosis values cannot be empty");
+    }
+
+    if (item.trim().length > 100) {
+      throw new Error("Each diagnosis cannot exceed 100 characters");
+    }
+  }
+
+  return true;
+};
+
 const createPatientValidation = [
   body("fullName")
     .trim()
@@ -106,6 +128,10 @@ const createPatientValidation = [
     .withMessage("Address must be a string")
     .isLength({ max: 500 })
     .withMessage("Address cannot exceed 500 characters"),
+
+  body("diagnosis")
+    .optional()
+    .custom(validateDiagnosis),
 
   body("contacts")
     .optional()
@@ -155,6 +181,10 @@ const updatePatientValidation = [
     .optional()
     .isString()
     .isLength({ max: 500 }),
+
+  body("diagnosis")
+    .optional()
+    .custom(validateDiagnosis),
 
   body("contacts")
     .optional()

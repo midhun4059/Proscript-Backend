@@ -50,6 +50,11 @@ const patientSchema = new mongoose.Schema(
       default: "",
     },
 
+    diagnosis: {
+      type: [String],
+      default: [],
+    },
+
  isActive: {
   type: Boolean,
   default: true,

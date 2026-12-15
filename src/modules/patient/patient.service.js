@@ -39,6 +39,31 @@ function normalizePhone(phoneNumber) {
   return phoneNumber.replace(/[\s()-]/g, "").trim();
 }
 
+function normalizeDiagnosis(diagnosis) {
+  if (!Array.isArray(diagnosis)) {
+    return [];
+  }
+
+  const seen = new Set();
+
+  return diagnosis
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter((item) => {
+      if (!item) {
+        return false;
+      }
+
+      const key = item.toLowerCase();
+
+      if (seen.has(key)) {
+        return false;
+      }
+
+      seen.add(key);
+      return true;
+    });
+}
+
 
 function normalizeComparableValue(value) {
   if (value === undefined || value === null || value === "") {
@@ -253,6 +278,7 @@ async function createNewPatient(patientData, createdBy) {
       const patient = await createPatient(
         {
           ...details,
+          diagnosis: normalizeDiagnosis(details.diagnosis),
           patientCode,
           phoneNumber: normalizePhone(details.phoneNumber),
           createdBy,
@@ -315,23 +341,33 @@ async function getAllPatients(query) {
     ];
   }
 
-  const [patients, totalPatients] = await Promise.all([
-    findAllPatients({
-      filter,
-      skip,
-      limit,
-      sort: { createdAt: -1 },
-    }),
-    countPatients(filter),
-  ]);
+  const [patients, filteredTotalPatients, activePatients, totalNonDeletedPatients] =
+    await Promise.all([
+      findAllPatients({
+        filter,
+        skip,
+        limit,
+        sort: { createdAt: -1 },
+      }),
+      countPatients(filter),
+      countPatients({ isDeleted: false, isActive: true }),
+      countPatients({ isDeleted: false }),
+    ]);
 
   return {
     patients,
     pagination: {
-      totalPatients,
+      // Filtered count for the current query (used by table pagination).
+      totalPatients: filteredTotalPatients,
       currentPage: page,
-      totalPages: Math.ceil(totalPatients / limit),
+      totalPages: Math.ceil(filteredTotalPatients / limit),
       limit,
+    },
+    // Global (non-deleted) totals for cards; independent of search/filter/page.
+    summary: {
+      totalPatients: totalNonDeletedPatients,
+      activePatients,
+      inactivePatients: Math.max(totalNonDeletedPatients - activePatients, 0),
     },
   };
 }
@@ -420,6 +456,18 @@ async function updatePatientById(patientId, updateData, updatedBy) {
         if (field === "fullName" || field === "address") {
           currentValue = currentValue?.trim() || "";
           newValue = newValue?.trim() || "";
+        }
+
+        if (field === "diagnosis") {
+          currentValue = normalizeDiagnosis(currentValue);
+          newValue = normalizeDiagnosis(newValue);
+
+          if (JSON.stringify(currentValue) === JSON.stringify(newValue)) {
+            continue;
+          }
+
+          changedFields[field] = newValue;
+          continue;
         }
 
         if (!isSamePatientValue(currentValue, newValue)) {

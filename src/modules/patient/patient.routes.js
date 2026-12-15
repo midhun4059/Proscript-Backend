@@ -69,6 +69,7 @@ router.patch(
     "gender",
     "phoneNumber",
     "address",
+    "diagnosis",
     "contacts",
   ]),
   updatePatientValidation,

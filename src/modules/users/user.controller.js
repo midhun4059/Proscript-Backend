@@ -40,7 +40,7 @@ async function createUserController(request, response) {
 
 // Get all users
 async function getAllUsersController(request, response) {
-  const users = await getAllUsers();
+  const users = await getAllUsers(request.query);
 
   return sendSuccess(
     response,

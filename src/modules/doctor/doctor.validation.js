@@ -42,10 +42,12 @@ const createDoctorValidation = [
 ];
 
 
-// DOCTOR ID
+// DOCTOR ID (opaque publicId; Mongo _id also accepted for backward compat)
 const doctorIdValidation = [
   param("id")
-    .isMongoId()
+    .isString()
+    .trim()
+    .notEmpty()
     .withMessage("Invalid Doctor ID"),
 ];
 

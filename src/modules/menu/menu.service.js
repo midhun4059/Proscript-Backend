@@ -19,6 +19,7 @@ import {
    deleteComponentById ,
   findComponentsByOrders,
   findMenuByOrder,
+  countMenus,
 } from "./menu.repository.js";
 
 // ------------------------------
@@ -293,14 +294,80 @@ async function createMenuWithComponents(menuData) {
 // GET ALL MENUS
 // ------------------------------
 
-async function getAllMenus() {
-  const menus = await findAllMenus();
+async function getAllMenus(query = {}) {
+  const rawPage = Number(query.page);
+  const rawLimit = Number(query.limit);
+  const hasPagination = Number.isFinite(rawPage) || Number.isFinite(rawLimit);
 
-  const result = await Promise.all(
-    menus.map((menu) => attachComponentsToMenu(menu))
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : undefined;
+  const skip = limit ? (page - 1) * limit : 0;
+
+  let isActive;
+  if (query.isActive !== undefined) {
+    if (query.isActive === "true") isActive = true;
+    else if (query.isActive === "false") isActive = false;
+  }
+
+  const menuType =
+    query.menuType === "primary" || query.menuType === "secondary"
+      ? query.menuType
+      : undefined;
+
+  const search = typeof query.search === "string" ? query.search : undefined;
+
+  const filters = { isActive, menuType, search, skip, limit };
+
+  // Backward-compatible shape for existing callers (array).
+  if (!hasPagination) {
+    const menus = await findAllMenus(filters);
+    return Promise.all(menus.map((menu) => attachComponentsToMenu(menu)));
+  }
+
+  const listFilter = {
+    ...(typeof isActive === "boolean" ? { isActive } : {}),
+    ...(menuType ? { menuType } : {}),
+    ...(search?.trim()
+      ? {
+          $or: [
+            { moduleName: { $regex: search.trim(), $options: "i" } },
+            { moduleKey: { $regex: search.trim(), $options: "i" } },
+            { moduleUrl: { $regex: search.trim(), $options: "i" } },
+          ],
+        }
+      : {}),
+  };
+
+  const [menus, filteredTotalMenus, activeMenus, totalMenus, primaryMenus, secondaryMenus] =
+    await Promise.all([
+      findAllMenus(filters),
+      countMenus(listFilter),
+      countMenus({ isActive: true }),
+      countMenus({}),
+      countMenus({ menuType: "primary" }),
+      countMenus({ menuType: "secondary" }),
+    ]);
+
+  const menusWithComponents = await Promise.all(
+    menus.map((menu) => attachComponentsToMenu(menu)),
   );
 
-  return result;
+  return {
+    menus: menusWithComponents,
+    pagination: {
+      totalMenus: filteredTotalMenus,
+      currentPage: page,
+      totalPages: limit ? Math.max(Math.ceil(filteredTotalMenus / limit), 1) : 1,
+      limit: limit ?? filteredTotalMenus,
+    },
+    summary: {
+      totalMenus,
+      activeMenus,
+      inactiveMenus: Math.max(totalMenus - activeMenus, 0),
+      primaryMenus,
+      secondaryMenus,
+    },
+  };
 }
 
 // ------------------------------

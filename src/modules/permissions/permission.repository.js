@@ -15,12 +15,36 @@ const Component = mongoose.model("Component");
 // ROLE QUERIES
 // --------------------------------------------------
 
-async function findAllRoles() {
-  return Role.find({})
+async function findAllRoles({ search, isActive, skip = 0, limit } = {}) {
+  const filter = {};
+
+  if (typeof isActive === "boolean") {
+    filter.isActive = isActive;
+  }
+
+  if (search?.trim()) {
+    const regex = { $regex: search.trim(), $options: "i" };
+    filter.$or = [{ roleName: regex }, { description: regex }];
+  }
+
+  let query = Role.find(filter)
     .select("_id roleName description isSystem isActive defaultPageModuleId")
     .populate("defaultPageModuleId", "moduleName moduleUrl")
-    .sort({ createdAt: 1 })
-    .lean();
+    .sort({ createdAt: 1 });
+
+  if (typeof skip === "number" && skip > 0) {
+    query = query.skip(skip);
+  }
+
+  if (typeof limit === "number" && limit > 0) {
+    query = query.limit(limit);
+  }
+
+  return query.lean();
+}
+
+function countRoles(filter = {}) {
+  return Role.countDocuments(filter);
 }
 
 async function findRoleById(roleId) {
@@ -162,6 +186,7 @@ async function bulkUpsertPermissions(permissions, roleId, session) {
 
 export {
   findAllRoles,
+  countRoles,
   findRoleById,
 
   findActiveModulesWithComponents,
