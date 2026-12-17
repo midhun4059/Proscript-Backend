@@ -4,6 +4,7 @@ import {
   getAppointmentById,
   updateAppointmentById,
   changeAppointmentStatus,
+  removeAppointment,
 } from "./appointment.service.js";
 
 import { sendSuccess } from "../../utils/apiResponse.js";
@@ -85,10 +86,26 @@ async function updateAppointmentStatusController(
   );
 }
 
+// DELETE APPOINTMENT
+async function deleteAppointmentController(request, response) {
+  const result = await removeAppointment(
+    request.params.id,
+    request.user.sub
+  );
+
+  return sendSuccess(
+    response,
+    "Appointment deleted successfully",
+    result,
+    HTTP_STATUS.OK
+  );
+}
+
 export {
   createAppointmentController,
   getAllAppointmentsController,
   getAppointmentByIdController,
   updateAppointmentController,
   updateAppointmentStatusController,
+  deleteAppointmentController,
 };

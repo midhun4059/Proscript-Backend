@@ -49,6 +49,12 @@ const createAppointmentValidation = [
     .trim()
     .isLength({ max: 250 })
     .withMessage("Disease cannot exceed 250 characters"),
+
+  body("severityRating")
+    .optional({ nullable: true })
+    .isInt({ min: 1, max: 10 })
+    .withMessage("Severity rating must be between 1 and 10")
+    .toInt(),
 ];
 
 const updateAppointmentValidation = [
@@ -85,6 +91,12 @@ const updateAppointmentValidation = [
     .trim()
     .isLength({ max: 250 })
     .withMessage("Disease cannot exceed 250 characters"),
+
+  body("severityRating")
+    .optional({ nullable: true })
+    .isInt({ min: 1, max: 10 })
+    .withMessage("Severity rating must be between 1 and 10")
+    .toInt(),
 
   body().custom((value) => {
     if (!value || Object.keys(value).length === 0) {
@@ -148,6 +160,11 @@ const getAllAppointmentsValidation = [
     .isIn(validAppointmentTypes)
     .withMessage("Invalid appointment type"),
 
+  query("severity")
+    .optional()
+    .isIn(["mild", "moderate", "severe"])
+    .withMessage("Invalid severity filter"),
+
   query("appointmentDate")
     .optional()
     .isISO8601({ strict: true })
@@ -159,10 +176,13 @@ const getAllAppointmentsValidation = [
     .trim(),
 ];
 
+const deleteAppointmentValidation = appointmentIdValidation;
+
 export {
   appointmentIdValidation,
   createAppointmentValidation,
   updateAppointmentValidation,
   updateAppointmentStatusValidation,
   getAllAppointmentsValidation,
+  deleteAppointmentValidation,
 };

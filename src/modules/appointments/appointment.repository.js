@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Appointment } from "./appointment.schema.js";
 import { Patient } from "../patient/patient.schema.js";
 import { Doctor } from "../doctor/doctor.schema.js";
+import { User } from "../users/user.schema.js";
 
 // Create appointment
 async function createAppointment(appointmentData, session) {
@@ -48,7 +49,10 @@ function countAppointments(filter) {
 
 // Find appointment by ID
 function findAppointmentById(appointmentId) {
-  return Appointment.findById(appointmentId)
+  return Appointment.findOne({
+    _id: appointmentId,
+    isDeleted: { $ne: true },
+  })
     .populate(
       "patientId",
       "patientCode fullName age gender phoneNumber"
@@ -90,7 +94,10 @@ function findActiveDoctor(doctorId, session) {
 
 // Count previous appointments for one patient
 function countPatientAppointments(patientId) {
-  return Appointment.countDocuments({ patientId });
+  return Appointment.countDocuments({
+    patientId,
+    isDeleted: { $ne: true },
+  });
 }
 
 // Count appointments for multiple patients.
@@ -101,6 +108,7 @@ async function countAppointmentsByPatients(patientIds) {
   const results = await Appointment.aggregate([
     {
       $match: {
+        isDeleted: { $ne: true },
         patientId: {
           $in: patientIds.map(
             (id) => new mongoose.Types.ObjectId(id)
@@ -124,16 +132,57 @@ async function countAppointmentsByPatients(patientIds) {
   );
 }
 
-// Search patient IDs for appointment search
-function findPatientIdsBySearch(search) {
+// Search patient IDs for appointment search.
+// The caller passes an escaped regex pattern.
+function findPatientIdsBySearch(searchPattern) {
   return Patient.find({
     isDeleted: false,
     $or: [
-      { fullName: { $regex: search, $options: "i" } },
-      { patientCode: { $regex: search, $options: "i" } },
-      { phoneNumber: { $regex: search, $options: "i" } },
+      { fullName: { $regex: searchPattern, $options: "i" } },
+      { patientCode: { $regex: searchPattern, $options: "i" } },
+      { phoneNumber: { $regex: searchPattern, $options: "i" } },
     ],
   }).distinct("_id");
+}
+
+// Search doctor IDs by user name/email or doctor profile fields.
+// The caller passes an escaped regex pattern.
+async function findDoctorIdsBySearch(searchPattern) {
+  const [userIds, doctorIds] = await Promise.all([
+    User.find({
+      isActive: true,
+      $or: [
+        { fullName: { $regex: searchPattern, $options: "i" } },
+        { email: { $regex: searchPattern, $options: "i" } },
+      ],
+    }).distinct("_id"),
+    Doctor.find({
+      isActive: true,
+      $or: [
+        {
+          registrationNumber: {
+            $regex: searchPattern,
+            $options: "i",
+          },
+        },
+        { specialization: { $regex: searchPattern, $options: "i" } },
+        { qualification: { $regex: searchPattern, $options: "i" } },
+      ],
+    }).distinct("_id"),
+  ]);
+
+  const doctorsByUser = userIds.length
+    ? await Doctor.find({
+        isActive: true,
+        userId: { $in: userIds },
+      }).distinct("_id")
+    : [];
+
+  return [
+    ...new Set(
+      [...doctorIds, ...doctorsByUser].map((id) => id.toString())
+    ),
+  ];
 }
 
 // Update appointment
@@ -157,9 +206,31 @@ function updateAppointment(
 
 // Find appointment document for update
 function findAppointmentDocument(appointmentId, session) {
-  return Appointment.findById(appointmentId).session(
-    session || null
-  );
+  return Appointment.findOne({
+    _id: appointmentId,
+    isDeleted: { $ne: true },
+  }).session(session || null);
+}
+
+// Find another active appointment occupying the same doctor slot.
+function findConflictingAppointment(
+  doctorId,
+  appointmentDateTime,
+  excludeAppointmentId,
+  session
+) {
+  const filter = {
+    doctorId,
+    appointmentDateTime,
+    reservesSlot: true,
+    isDeleted: { $ne: true },
+  };
+
+  if (excludeAppointmentId) {
+    filter._id = { $ne: excludeAppointmentId };
+  }
+
+  return Appointment.findOne(filter).session(session || null).lean();
 }
 
 // Get appointments for a particular patient, excluding an appointment if needed.
@@ -167,13 +238,42 @@ function findPreviousPatientAppointment(
   patientId,
   excludeAppointmentId
 ) {
-  const filter = { patientId };
+  const filter = {
+    patientId,
+    isDeleted: { $ne: true },
+  };
 
   if (excludeAppointmentId) {
     filter._id = { $ne: excludeAppointmentId };
   }
 
   return Appointment.exists(filter);
+}
+
+// Soft delete an appointment and release its doctor slot.
+function deleteAppointment(
+  appointmentId,
+  deletedBy,
+  session
+) {
+  return Appointment.findOneAndUpdate(
+    {
+      _id: appointmentId,
+      isDeleted: { $ne: true },
+    },
+    {
+      $set: {
+        isDeleted: true,
+        reservesSlot: false,
+        deletedAt: new Date(),
+        deletedBy,
+      },
+    },
+    {
+      new: true,
+      session,
+    }
+  );
 }
 
 export {
@@ -186,7 +286,10 @@ export {
   countPatientAppointments,
   countAppointmentsByPatients,
   findPatientIdsBySearch,
+  findDoctorIdsBySearch,
   updateAppointment,
   findAppointmentDocument,
+  findConflictingAppointment,
   findPreviousPatientAppointment,
+  deleteAppointment,
 };

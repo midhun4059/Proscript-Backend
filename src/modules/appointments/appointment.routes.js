@@ -6,6 +6,7 @@ import {
   getAppointmentByIdController,
   updateAppointmentController,
   updateAppointmentStatusController,
+  deleteAppointmentController,
 } from "./appointment.controller.js";
 
 import { rejectUnknownFields } from "../../middleware/rejectUnknownFields.js";
@@ -16,6 +17,7 @@ import {
   updateAppointmentStatusValidation,
   getAllAppointmentsValidation,
   appointmentIdValidation,
+  deleteAppointmentValidation,
 } from "./appointment.validation.js";
 
 import { authenticate } from "../../middleware/authenticate.js";
@@ -38,6 +40,7 @@ router.post(
     "appointmentTime",
     "appointmentType",
     "disease",
+    "severityRating",
   ]),
   createAppointmentValidation,
   validateRequest,
@@ -73,6 +76,7 @@ router.patch(
     "appointmentTime",
     "appointmentType",
     "disease",
+    "severityRating",
   ]),
   updateAppointmentValidation,
   validateRequest,
@@ -87,6 +91,15 @@ router.patch(
   updateAppointmentStatusValidation,
   validateRequest,
   asyncHandler(updateAppointmentStatusController)
+);
+
+// DELETE APPOINTMENT (SOFT DELETE)
+router.delete(
+  "/:id",
+  authorizeRoles("Super Admin", "Doctor", "Front Office"),
+  deleteAppointmentValidation,
+  validateRequest,
+  asyncHandler(deleteAppointmentController)
 );
 
 export { router as appointmentRoutes };

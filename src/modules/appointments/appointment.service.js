@@ -12,9 +12,12 @@ import {
   countPatientAppointments,
   countAppointmentsByPatients,
   findPatientIdsBySearch,
+  findDoctorIdsBySearch,
   updateAppointment as updateAppointmentRecord,
   findAppointmentDocument,
+  findConflictingAppointment,
   findPreviousPatientAppointment,
+  deleteAppointment as deleteAppointmentRecord,
 } from "./appointment.repository.js";
 
 import {
@@ -24,6 +27,9 @@ import {
 } from "./appointment.schema.js";
 
 const IST_OFFSET = "+05:30";
+
+const DOCTOR_SLOT_CONFLICT_MESSAGE =
+  "Doctor already has an appointment scheduled at this date and time. Please select another time slot.";
 
 // Convert separately supplied date and time into an IST Date.
 function createAppointmentDateTime(date, time) {
@@ -41,6 +47,50 @@ function createAppointmentDateTime(date, time) {
 // Determine whether the appointment occupies a doctor's slot.
 function shouldReserveSlot(status) {
   return slotReservingStatuses.includes(status);
+}
+
+function normalizeSeverityRating(value) {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+
+  const rating = Number(value);
+
+  if (!Number.isInteger(rating) || rating < 1 || rating > 10) {
+    throw new ApiError(
+      400,
+      "Severity rating must be between 1 and 10"
+    );
+  }
+
+  return rating;
+}
+
+// Explicit check gives a clear 409 before the unique index is hit. The index
+// still protects against concurrent bookings.
+async function assertNoDoctorSlotConflict({
+  doctorId,
+  appointmentDateTime,
+  reservesSlot,
+  excludeAppointmentId,
+  session,
+}) {
+  if (!reservesSlot) return;
+
+  const conflict = await findConflictingAppointment(
+    doctorId,
+    appointmentDateTime,
+    excludeAppointmentId,
+    session
+  );
+
+  if (conflict) {
+    throw new ApiError(409, DOCTOR_SLOT_CONFLICT_MESSAGE);
+  }
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 // Validate patient
@@ -87,11 +137,15 @@ async function createNewAppointment(data, currentUserId) {
     appointmentTime,
     appointmentType = "New Appointment",
     disease = "",
+    severityRating,
   } = data;
 
   if (!appointmentTypes.includes(appointmentType)) {
     throw new ApiError(400, "Invalid appointment type");
   }
+
+  const normalizedSeverityRating =
+    normalizeSeverityRating(severityRating);
 
   const appointmentDateTime = createAppointmentDateTime(
     appointmentDate,
@@ -107,6 +161,13 @@ async function createNewAppointment(data, currentUserId) {
       await validatePatient(patientId, session);
       await validateDoctor(doctorId, session);
 
+      await assertNoDoctorSlotConflict({
+        doctorId,
+        appointmentDateTime,
+        reservesSlot: true,
+        session,
+      });
+
       // Check whether the patient has had any previous appointment.
       const previousCount = await countPatientAppointments(
         patientId
@@ -120,7 +181,7 @@ async function createNewAppointment(data, currentUserId) {
           appointmentType,
           appointmentStatus: "Scheduled",
           disease,
-          severityRating: null,
+          severityRating: normalizedSeverityRating,
           reservesSlot: true,
           createdBy: currentUserId,
         },
@@ -134,10 +195,7 @@ async function createNewAppointment(data, currentUserId) {
     });
   } catch (error) {
     if (error.code === 11000) {
-      throw new ApiError(
-        409,
-        "Doctor already has an appointment at this date and time"
-      );
+      throw new ApiError(409, DOCTOR_SLOT_CONFLICT_MESSAGE);
     }
 
     throw error;
@@ -159,7 +217,9 @@ async function getAllAppointments(query) {
 
   const skip = (page - 1) * limit;
 
-  const filter = {};
+  const filter = {
+    isDeleted: { $ne: true },
+  };
 
   if (query.appointmentStatus) {
     if (!appointmentStatuses.includes(query.appointmentStatus)) {
@@ -175,6 +235,20 @@ async function getAllAppointments(query) {
     }
 
     filter.appointmentType = query.appointmentType;
+  }
+
+  if (query.severity) {
+    const severityRanges = {
+      mild: { $gte: 1, $lte: 3 },
+      moderate: { $gte: 4, $lte: 7 },
+      severe: { $gte: 8, $lte: 10 },
+    };
+
+    if (!severityRanges[query.severity]) {
+      throw new ApiError(400, "Invalid severity filter");
+    }
+
+    filter.severityRating = severityRanges[query.severity];
   }
 
   if (query.doctorId) {
@@ -200,15 +274,22 @@ async function getAllAppointments(query) {
     };
   }
 
-  // Search by patient name, code or phone number.
+  // Search by patient/doctor name, code/phone/registration, symptoms,
+  // appointment type, or status.
   if (query.search?.trim()) {
-    const patientIds = await findPatientIdsBySearch(
-      query.search.trim()
-    );
+    const searchPattern = escapeRegex(query.search.trim());
+    const [patientIds, doctorIds] = await Promise.all([
+      findPatientIdsBySearch(searchPattern),
+      findDoctorIdsBySearch(searchPattern),
+    ]);
 
-    filter.patientId = {
-      $in: patientIds,
-    };
+    filter.$or = [
+      { patientId: { $in: patientIds } },
+      { doctorId: { $in: doctorIds } },
+      { disease: { $regex: searchPattern, $options: "i" } },
+      { appointmentType: { $regex: searchPattern, $options: "i" } },
+      { appointmentStatus: { $regex: searchPattern, $options: "i" } },
+    ];
   }
 
   const [appointments, totalAppointments] = await Promise.all([
@@ -287,6 +368,7 @@ async function updateAppointmentById(
     "appointmentTime",
     "appointmentType",
     "disease",
+    "severityRating",
   ];
 
   const hasValidField = allowedFields.some(
@@ -318,6 +400,13 @@ async function updateAppointmentById(
       "Appointment date and time must be provided together"
     );
   }
+
+  const normalizedSeverityRating = Object.prototype.hasOwnProperty.call(
+    data,
+    "severityRating"
+  )
+    ? normalizeSeverityRating(data.severityRating)
+    : undefined;
 
   const session = await mongoose.startSession();
 
@@ -354,12 +443,28 @@ async function updateAppointmentById(
           );
       }
 
+      // The current appointment may keep its slot; another active appointment
+      // at the same doctor/date/time must still be rejected.
+      await assertNoDoctorSlotConflict({
+        doctorId: data.doctorId ?? existingAppointment.doctorId,
+        appointmentDateTime:
+          updateData.appointmentDateTime ??
+          existingAppointment.appointmentDateTime,
+        reservesSlot: existingAppointment.reservesSlot,
+        excludeAppointmentId: appointmentId,
+        session,
+      });
+
       if (data.appointmentType !== undefined) {
         updateData.appointmentType = data.appointmentType;
       }
 
       if (data.disease !== undefined) {
         updateData.disease = data.disease;
+      }
+
+      if (normalizedSeverityRating !== undefined) {
+        updateData.severityRating = normalizedSeverityRating;
       }
 
       updateData.updatedBy = currentUserId;
@@ -372,10 +477,7 @@ async function updateAppointmentById(
     });
   } catch (error) {
     if (error.code === 11000) {
-      throw new ApiError(
-        409,
-        "Doctor already has an appointment at this date and time"
-      );
+      throw new ApiError(409, DOCTOR_SLOT_CONFLICT_MESSAGE);
     }
 
     throw error;
@@ -404,16 +506,52 @@ async function changeAppointmentStatus(
     throw new ApiError(404, "Appointment not found");
   }
 
-  const updatedAppointment = await updateAppointmentRecord(
-    appointmentId,
-    {
-      appointmentStatus,
-      reservesSlot: shouldReserveSlot(appointmentStatus),
-      updatedBy: currentUserId,
+  await assertNoDoctorSlotConflict({
+    doctorId: appointment.doctorId,
+    appointmentDateTime: appointment.appointmentDateTime,
+    reservesSlot: shouldReserveSlot(appointmentStatus),
+    excludeAppointmentId: appointmentId,
+  });
+
+  let updatedAppointment;
+
+  try {
+    updatedAppointment = await updateAppointmentRecord(
+      appointmentId,
+      {
+        appointmentStatus,
+        reservesSlot: shouldReserveSlot(appointmentStatus),
+        updatedBy: currentUserId,
+      }
+    );
+  } catch (error) {
+    if (error.code === 11000) {
+      throw new ApiError(409, DOCTOR_SLOT_CONFLICT_MESSAGE);
     }
-  );
+
+    throw error;
+  }
 
   return getAppointmentById(updatedAppointment._id);
+}
+
+// DELETE APPOINTMENT (SOFT DELETE)
+async function removeAppointment(appointmentId, deletedBy) {
+  const appointment = await findAppointmentDocument(appointmentId);
+
+  if (!appointment) {
+    throw new ApiError(404, "Appointment not found");
+  }
+
+  const deletedAppointment = await deleteAppointmentRecord(
+    appointmentId,
+    deletedBy
+  );
+
+  return {
+    appointmentId: deletedAppointment._id,
+    deletedAt: deletedAppointment.deletedAt,
+  };
 }
 
 export {
@@ -422,4 +560,5 @@ export {
   getAppointmentById,
   updateAppointmentById,
   changeAppointmentStatus,
+  removeAppointment,
 };
