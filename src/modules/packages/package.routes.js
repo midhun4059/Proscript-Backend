@@ -8,6 +8,8 @@ import {
   changePackageStatusController,
 } from "./package.controller.js";
 
+import { getPackageOverviewController } from "./overview/overview.controller.js";
+
 import {
   createPackageValidation,
   updatePackageValidation,
@@ -47,6 +49,13 @@ router.get(
   getAllPackagesValidation,
   validateRequest,
   asyncHandler(getAllPackagesController)
+);
+
+// Get package overview counts
+router.get(
+  "/overview",
+  authorizeRoles("Super Admin", "Doctor", "Front Office"),
+  asyncHandler(getPackageOverviewController)
 );
 
 // Get package by ID

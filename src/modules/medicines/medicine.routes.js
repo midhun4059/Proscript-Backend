@@ -8,6 +8,8 @@ import {
   changeMedicineStatusController,
 } from "./medicine.controller.js";
 
+import { getMedicineOverviewController } from "./overview/overview.controller.js";
+
 import {
   createMedicineValidation,
   updateMedicineValidation,
@@ -51,6 +53,13 @@ router.get(
   getAllMedicinesValidation,
   validateRequest,
   asyncHandler(getAllMedicinesController)
+);
+
+// Get medicine overview counts - Super Admin, Doctor, Front Office
+router.get(
+  "/overview",
+  authorizeRoles("Super Admin", "Doctor", "Front Office"),
+  asyncHandler(getMedicineOverviewController)
 );
 
 // Get medicine by ID

@@ -15,6 +15,8 @@ import {
   changeStockItemStatusController,
 } from "./stock-item.controller.js";
 
+import { getStockOverviewController } from "../overview/overview.controller.js";
+
 import {
   createStockItemValidation,
   updateStockItemValidation,
@@ -34,6 +36,13 @@ router.get(
   getAllStockItemsValidation,
   validateRequest,
   asyncHandler(getAllStockItemsController)
+);
+
+// GET STOCK OVERVIEW COUNTS
+router.get(
+  "/overview",
+  authorizeRoles("Super Admin", "Doctor", "Front Office"),
+  asyncHandler(getStockOverviewController)
 );
 
 // GET STOCK ITEM BY ID
