@@ -1,7 +1,10 @@
 
 import crypto from "node:crypto";
+import mongoose from "mongoose";
 
 import { ApiError } from "../../utils/apiError.js";
+
+import { WEEK_DAYS } from "./doctor.constants.js";
 
 import {
   findUserById,
@@ -19,6 +22,63 @@ import {
   updateDoctorStatus as updateDoctorStatusRecord,
 } from "./doctor.repository.js";
 
+function normalizeConsultationFee(consultationFee) {
+  const isSpecialFeeEnabled = Boolean(
+    consultationFee?.isSpecialFeeEnabled
+  );
+
+  const normalFee = Number(consultationFee?.normalFee);
+  const specialFee = Number(consultationFee?.specialFee);
+
+  return {
+    normalFee: Number.isFinite(normalFee) ? normalFee : 0,
+    isSpecialFeeEnabled,
+    specialFee:
+      isSpecialFeeEnabled && Number.isFinite(specialFee)
+        ? specialFee
+        : null,
+  };
+}
+
+function normalizeWeeklyAvailability(entries) {
+  if (!Array.isArray(entries)) {
+    return [];
+  }
+
+  const seenDays = new Set();
+  const normalized = [];
+
+  for (const entry of entries) {
+    const day =
+      typeof entry?.day === "string"
+        ? entry.day.trim().toLowerCase()
+        : "";
+
+    if (
+      !WEEK_DAYS.includes(day) ||
+      seenDays.has(day) ||
+      !entry?.startTime ||
+      !entry?.endTime
+    ) {
+      continue;
+    }
+
+    seenDays.add(day);
+
+    normalized.push({
+      day,
+      isAvailable: entry.isAvailable !== false,
+      startTime: entry.startTime,
+      endTime: entry.endTime,
+    });
+  }
+
+  return normalized.sort(
+    (first, second) =>
+      WEEK_DAYS.indexOf(first.day) - WEEK_DAYS.indexOf(second.day)
+  );
+}
+
 function createDoctorPublicId() {
   return `doc_${crypto.randomUUID()}`;
 }
@@ -29,7 +89,9 @@ async function resolveDoctorByIdentifier(doctorId) {
     return byPublicId;
   }
 
-  const byMongoId = await findDoctorById(doctorId);
+  const byMongoId = mongoose.isValidObjectId(doctorId)
+    ? await findDoctorById(doctorId)
+    : null;
   if (!byMongoId) {
     return null;
   }
@@ -52,6 +114,8 @@ async function createDoctor(doctorData, currentUserId) {
     specialization,
     phoneNumber,
     signatureUrl,
+    consultationFee,
+    weeklyAvailability,
   } = doctorData;
 
   // 1. Check whether User exists
@@ -113,6 +177,8 @@ async function createDoctor(doctorData, currentUserId) {
     specialization: specialization.trim(),
     phoneNumber: phoneNumber?.trim() || null,
     signatureUrl: signatureUrl?.trim() || null,
+    consultationFee: normalizeConsultationFee(consultationFee),
+    weeklyAvailability: normalizeWeeklyAvailability(weeklyAvailability),
     isActive: true,
     createdBy: currentUserId,
   });
@@ -265,6 +331,16 @@ async function updateDoctor(doctorId, updateData, currentUserId) {
   if (updateData.signatureUrl !== undefined) {
     allowedUpdates.signatureUrl =
       updateData.signatureUrl?.trim() || null;
+  }
+
+  if (updateData.consultationFee !== undefined) {
+    allowedUpdates.consultationFee =
+      normalizeConsultationFee(updateData.consultationFee);
+  }
+
+  if (updateData.weeklyAvailability !== undefined) {
+    allowedUpdates.weeklyAvailability =
+      normalizeWeeklyAvailability(updateData.weeklyAvailability);
   }
 
   if (Object.keys(allowedUpdates).length === 0) {

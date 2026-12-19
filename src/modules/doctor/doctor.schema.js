@@ -2,12 +2,69 @@
 import mongoose from "mongoose";
 import crypto from "node:crypto";
 
+import { WEEK_DAYS } from "./doctor.constants.js";
+
+const consultationFeeSchema = new mongoose.Schema(
+  {
+    normalFee: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+
+    isSpecialFeeEnabled: {
+      type: Boolean,
+      default: false,
+    },
+
+    specialFee: {
+      type: Number,
+      min: 0,
+      default: null,
+    },
+  },
+  {
+    _id: false,
+  }
+);
+
+const weeklyAvailabilitySchema = new mongoose.Schema(
+  {
+    day: {
+      type: String,
+      enum: WEEK_DAYS,
+      required: true,
+    },
+
+    isAvailable: {
+      type: Boolean,
+      default: true,
+    },
+
+    startTime: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+
+    endTime: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+  },
+  {
+    _id: false,
+  }
+);
+
 const doctorSchema = new mongoose.Schema(
   {
     // Opaque public identifier used in URLs/API routes (do not expose Mongo _id).
+    // Generated in the pre-validate hook so Mongoose does not mint a throwaway
+    // default value when hydrating legacy documents that lack a publicId.
     publicId: {
       type: String,
-      default: () => `doc_${crypto.randomUUID()}`,
       unique: true,
       sparse: true,
       index: true,
@@ -55,6 +112,16 @@ const doctorSchema = new mongoose.Schema(
       trim: true,
     },
 
+    consultationFee: {
+      type: consultationFeeSchema,
+      default: () => ({}),
+    },
+
+    weeklyAvailability: {
+      type: [weeklyAvailabilitySchema],
+      default: [],
+    },
+
     isActive: {
       type: Boolean,
       default: true,
@@ -77,6 +144,12 @@ const doctorSchema = new mongoose.Schema(
     versionKey: false,
   }
 );
+
+doctorSchema.pre("validate", function ensurePublicId() {
+  if (!this.publicId) {
+    this.publicId = `doc_${crypto.randomUUID()}`;
+  }
+});
 
 doctorSchema.index({ specialization: 1 });
 doctorSchema.index({ isActive: 1 });

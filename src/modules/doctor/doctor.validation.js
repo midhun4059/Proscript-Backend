@@ -1,6 +1,96 @@
 
 import { body, param, query } from "express-validator";
 
+import { WEEK_DAYS } from "./doctor.constants.js";
+
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function validateSpecialFee(fee) {
+  if (!fee || typeof fee !== "object") {
+    return true;
+  }
+
+  const enabled =
+    fee.isSpecialFeeEnabled === true || fee.isSpecialFeeEnabled === "true";
+
+  if (!enabled) {
+    return true;
+  }
+
+  const raw = fee.specialFee;
+
+  if (raw === undefined || raw === null || raw === "") {
+    throw new Error("Special consultation fee is required when enabled");
+  }
+
+  const parsed = Number(raw);
+
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error("Special consultation fee must be greater than 0");
+  }
+
+  return true;
+}
+
+// Reusable weekday checks shared by create and update.
+const weeklyAvailabilityValidation = [
+  body("weeklyAvailability")
+    .optional()
+    .isArray()
+    .withMessage("Weekly availability must be an array"),
+
+  body("weeklyAvailability.*.day")
+    .if(body("weeklyAvailability").exists())
+    .isIn(WEEK_DAYS)
+    .withMessage(`Day must be one of: ${WEEK_DAYS.join(", ")}`),
+
+  body("weeklyAvailability.*.isAvailable")
+    .optional()
+    .isBoolean()
+    .withMessage("isAvailable must be true or false")
+    .toBoolean(),
+
+  body("weeklyAvailability.*.startTime")
+    .if(body("weeklyAvailability").exists())
+    .matches(TIME_PATTERN)
+    .withMessage("Start time must be in HH:mm format"),
+
+  body("weeklyAvailability.*.endTime")
+    .if(body("weeklyAvailability").exists())
+    .matches(TIME_PATTERN)
+    .withMessage("End time must be in HH:mm format"),
+
+  body("weeklyAvailability")
+    .if(body("weeklyAvailability").exists())
+    .custom((entries) => {
+      if (!Array.isArray(entries)) return true;
+
+      const seenDays = new Set();
+
+      for (const entry of entries) {
+        if (!entry?.day) continue;
+
+        if (seenDays.has(entry.day)) {
+          throw new Error(`Duplicate weekday: ${entry.day}`);
+        }
+
+        seenDays.add(entry.day);
+
+        if (
+          entry.startTime &&
+          entry.endTime &&
+          entry.endTime <= entry.startTime
+        ) {
+          throw new Error(
+            `End time must be after start time for ${entry.day}`
+          );
+        }
+      }
+
+      return true;
+    }),
+];
+
 
 // CREATE DOCTOR
 const createDoctorValidation = [
@@ -39,6 +129,31 @@ const createDoctorValidation = [
     .optional({ nullable: true, checkFalsy: true })
     .isURL({ require_protocol: true })
     .withMessage("Enter a valid signature URL"),
+
+  body("consultationFee")
+    .exists()
+    .withMessage("Consultation fee configuration is required")
+    .bail()
+    .isObject()
+    .withMessage("Consultation fee must be an object"),
+
+  body("consultationFee.normalFee")
+    .exists()
+    .withMessage("Normal consultation fee is required")
+    .bail()
+    .isFloat({ gt: 0 })
+    .withMessage("Normal consultation fee must be greater than 0")
+    .toFloat(),
+
+  body("consultationFee.isSpecialFeeEnabled")
+    .optional()
+    .isBoolean()
+    .withMessage("isSpecialFeeEnabled must be true or false")
+    .toBoolean(),
+
+  body("consultationFee").custom(validateSpecialFee),
+
+  ...weeklyAvailabilityValidation,
 ];
 
 
@@ -87,6 +202,30 @@ const updateDoctorValidation = [
     .optional({ nullable: true })
     .isURL({ require_protocol: true })
     .withMessage("Enter a valid signature URL"),
+
+  body("consultationFee")
+    .optional()
+    .isObject()
+    .withMessage("Consultation fee must be an object"),
+
+  body("consultationFee.normalFee")
+    .if(body("consultationFee").exists())
+    .exists()
+    .withMessage("Normal consultation fee is required")
+    .bail()
+    .isFloat({ gt: 0 })
+    .withMessage("Normal consultation fee must be greater than 0")
+    .toFloat(),
+
+  body("consultationFee.isSpecialFeeEnabled")
+    .optional()
+    .isBoolean()
+    .withMessage("isSpecialFeeEnabled must be true or false")
+    .toBoolean(),
+
+  body("consultationFee").custom(validateSpecialFee),
+
+  ...weeklyAvailabilityValidation,
 
   body().custom((value) => {
     if (!value || Object.keys(value).length === 0) {
