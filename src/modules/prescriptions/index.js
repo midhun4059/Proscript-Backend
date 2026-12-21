@@ -1,6 +1,6 @@
 /**
  * Prescriptions Module
- * - Schema/Model definitions
+ * - Prescription + FollowUp schemas/models
  * - Repositories for database operations
  * - Services for business logic
  * - Controllers for request handling
@@ -8,13 +8,25 @@
  */
 
 // Schema
-// export { Prescription } from './prescription.schema.js';
+export { Prescription } from "./prescription.schema.js";
+export { FollowUp } from "./followUp/followUp.schema.js";
 
 // Repository
-// export { } from './prescription.repository.js';
+export {
+  createPrescription,
+  findAllPrescriptions,
+  countPrescriptions,
+  findPrescriptionById,
+} from "./prescription.repository.js";
 
 // Service
-// export { } from './prescription.service.js';
+export {
+  createNewPrescription,
+  getAllPrescriptions,
+  getPrescriptionById,
+  updatePrescriptionById,
+  removePrescription,
+} from "./prescription.service.js";
 
 // Routes
-// export { prescriptionRouter } from './prescription.routes.js';
+export { prescriptionRoutes } from "./prescription.routes.js";

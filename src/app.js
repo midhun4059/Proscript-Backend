@@ -16,6 +16,7 @@ import { stockBatchRoutes } from "./modules/stock/stock-batches/stock-batch.rout
 import medicineRoutes from "./modules/medicines/medicine.routes.js";
  import packageRoutes from "./modules/packages/package.routes.js";
 import { permissionRouter } from "./modules/permissions/permission.routes.js";
+import { prescriptionRoutes } from "./modules/prescriptions/prescription.routes.js";
 import {
   notFoundHandler,
   errorHandler,
@@ -55,6 +56,7 @@ app.use("/api/stock-items", stockItemRoutes);
 app.use("/api/stock-batches", stockBatchRoutes);
 app.use("/api/medicines", medicineRoutes);
  app.use("/api/packages", packageRoutes);
+app.use("/api/prescriptions", prescriptionRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
