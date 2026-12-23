@@ -3,6 +3,8 @@ import { body, param, query } from "express-validator";
 import { prescriptionStatuses } from "./prescription.schema.js";
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
+const PRESCRIPTION_PUBLIC_ID_PATTERN =
+  /^prs_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_DATETIME_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
@@ -131,6 +133,18 @@ function dateOrDateTimeInput(fieldName) {
 
     return true;
   };
+}
+
+function prescriptionIdInput(value) {
+  if (
+    typeof value !== "string" ||
+    (!PRESCRIPTION_PUBLIC_ID_PATTERN.test(value) &&
+      !OBJECT_ID_PATTERN.test(value))
+  ) {
+    throw new Error("Invalid prescription ID");
+  }
+
+  return true;
 }
 
 function followUpDateInput(value) {
@@ -462,10 +476,18 @@ const createPrescriptionValidation = [
   ...medicineItemValidation("supplements", "Supplement"),
 ];
 
-const updatePrescriptionValidation = [
+// PRESCRIPTION ID (opaque publicId; Mongo _id also accepted for backward compat)
+const prescriptionIdValidation = [
   param("id")
-    .isMongoId()
-    .withMessage("Invalid prescription ID"),
+    .isString()
+    .withMessage("Invalid prescription ID")
+    .bail()
+    .trim()
+    .custom(prescriptionIdInput),
+];
+
+const updatePrescriptionValidation = [
+  ...prescriptionIdValidation,
 
   body("patientId")
     .optional()
@@ -511,12 +533,6 @@ const updatePrescriptionValidation = [
 
     return true;
   }),
-];
-
-const prescriptionIdValidation = [
-  param("id")
-    .isMongoId()
-    .withMessage("Invalid prescription ID"),
 ];
 
 const deletePrescriptionValidation = prescriptionIdValidation;

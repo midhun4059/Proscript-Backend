@@ -24,6 +24,11 @@ import {
 
 const app = express();
 
+// API responses are authenticated and user-specific. Disable ETag-based
+// revalidation and browser caching so a cached 304/empty body can never be
+// reused for another request or another signed-in account.
+app.set("etag", false);
+
 app.use(helmet());
 app.use(
   cors({
@@ -42,6 +47,13 @@ app.get("/health", (request, response) => {
     message: "OK",
     data: { uptime: process.uptime() },
   });
+});
+
+app.use("/api", (request, response, next) => {
+  response.setHeader("Cache-Control", "no-store");
+  response.setHeader("Pragma", "no-cache");
+  response.setHeader("Expires", "0");
+  next();
 });
 
 app.use("/api/auth", authRouter);

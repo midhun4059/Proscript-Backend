@@ -37,7 +37,7 @@ function escapeRegex(value) {
   }
 
   return Patient.findOne(filter)
-    .select("_id patientCode fullName dateOfBirth gender phoneNumber isActive")
+    .select("_id publicId patientCode fullName dateOfBirth gender phoneNumber isActive")
     .lean();
 }
 
@@ -71,7 +71,7 @@ async function findPatientContacts(patientId) {
   return PatientContact.find({ patientId })
     .populate(
       "relatedPatientId",
-      "patientCode fullName phoneNumber isActive"
+      "publicId patientCode fullName phoneNumber isActive"
     )
     .sort({ isPrimary: -1, createdAt: 1 })
     .lean();
@@ -84,7 +84,7 @@ async function findLinkedPatients(patientId) {
   })
     .populate(
       "patientId",
-      "patientCode fullName dateOfBirth age gender phoneNumber isActive"
+      "publicId patientCode fullName dateOfBirth age gender phoneNumber isActive"
     )
     .lean();
 }
@@ -127,6 +127,21 @@ async function countPatients(filter) {
 async function findPatientById(patientId) {
   return Patient.findOne({
     _id: patientId,
+    isDeleted: false,
+  })
+    .populate("createdBy", "fullName email")
+    .populate("updatedBy", "fullName email")
+    .lean({ virtuals: true });
+}
+
+// Get patient by opaque public ID
+async function findPatientByPublicId(publicId) {
+  if (!publicId) {
+    return null;
+  }
+
+  return Patient.findOne({
+    publicId,
     isDeleted: false,
   })
     .populate("createdBy", "fullName email")
@@ -229,6 +244,7 @@ export {
   findAllPatients,
   countPatients,
   findPatientById,
+  findPatientByPublicId,
   updatePatient,
   replacePatientContacts,
   updatePatientStatus,

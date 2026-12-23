@@ -47,11 +47,8 @@ function countPrescriptions(filter) {
 }
 
 // Detailed prescription lookup with medicine details populated.
-function findPrescriptionById(prescriptionId) {
-  return Prescription.findOne({
-    _id: prescriptionId,
-    isDeleted: { $ne: true },
-  })
+function populateDetailedPrescription(query) {
+  return query
     .populate({
       path: "patientId",
       select:
@@ -81,14 +78,50 @@ function findPrescriptionById(prescriptionId) {
       "medicineName medicineType route isAvailableInClinic stockItemId isActive"
     )
     .populate("createdBy", "fullName email")
-    .populate("updatedBy", "fullName email")
-    .lean();
+    .populate("updatedBy", "fullName email");
+}
+
+function findPrescriptionById(prescriptionId) {
+  return populateDetailedPrescription(
+    Prescription.findOne({
+      _id: prescriptionId,
+      isDeleted: { $ne: true },
+    })
+  ).lean();
+}
+
+// Find detailed prescription by opaque public ID (URL identifier).
+function findPrescriptionByPublicId(publicId) {
+  if (!publicId) {
+    return Promise.resolve(null);
+  }
+
+  return populateDetailedPrescription(
+    Prescription.findOne({
+      publicId,
+      isDeleted: { $ne: true },
+    })
+  ).lean();
 }
 
 // Find prescription document for transactional update.
 function findPrescriptionDocumentById(prescriptionId, session) {
   return Prescription.findOne({
     _id: prescriptionId,
+    isDeleted: { $ne: true },
+  })
+    .session(session || null)
+    .lean();
+}
+
+// Find prescription document by opaque public ID for transactional update.
+function findPrescriptionDocumentByPublicId(publicId, session) {
+  if (!publicId) {
+    return Promise.resolve(null);
+  }
+
+  return Prescription.findOne({
+    publicId,
     isDeleted: { $ne: true },
   })
     .session(session || null)
@@ -228,7 +261,9 @@ export {
   findAllPrescriptions,
   countPrescriptions,
   findPrescriptionById,
+  findPrescriptionByPublicId,
   findPrescriptionDocumentById,
+  findPrescriptionDocumentByPublicId,
   updatePrescriptionById,
   softDeletePrescription,
   findActivePatient,

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import crypto from "node:crypto";
 
 const appointmentTypes = [
   "New Appointment",
@@ -23,6 +24,17 @@ const slotReservingStatuses = [
 
 const appointmentSchema = new mongoose.Schema(
   {
+    // Opaque public identifier used in URLs/API routes (do not expose Mongo _id).
+    // Generated in the pre-validate hook so Mongoose does not mint a throwaway
+    // default value when hydrating legacy documents that lack a publicId.
+    publicId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      index: true,
+      trim: true,
+    },
+
     patientId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Patient",
@@ -108,6 +120,12 @@ const appointmentSchema = new mongoose.Schema(
     versionKey: false,
   }
 );
+
+appointmentSchema.pre("validate", function ensurePublicId() {
+  if (!this.publicId) {
+    this.publicId = `apt_${crypto.randomUUID()}`;
+  }
+});
 
 // Appointment listing and filtering.
 appointmentSchema.index({

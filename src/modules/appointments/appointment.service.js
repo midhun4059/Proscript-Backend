@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import mongoose from "mongoose";
 
 import { ApiError } from "../../utils/apiError.js";
@@ -7,6 +8,7 @@ import {
   findAllAppointments,
   countAppointments,
   findAppointmentById as fetchAppointmentById,
+  findAppointmentByPublicId as fetchAppointmentByPublicId,
   findActivePatient,
   findActiveDoctor,
   countPatientAppointments,
@@ -91,6 +93,43 @@ async function assertNoDoctorSlotConflict({
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function createAppointmentPublicId() {
+  return `apt_${crypto.randomUUID()}`;
+}
+
+// Resolve a URL identifier: opaque publicId first, Mongo _id accepted for
+// backward compatibility. Legacy records are backfilled with a publicId.
+async function resolveAppointmentByIdentifier(identifier) {
+  const value = typeof identifier === "string" ? identifier.trim() : "";
+
+  if (!value) {
+    return null;
+  }
+
+  const byPublicId = await fetchAppointmentByPublicId(value);
+  if (byPublicId) {
+    return byPublicId;
+  }
+
+  if (!mongoose.isValidObjectId(value)) {
+    return null;
+  }
+
+  const byMongoId = await fetchAppointmentById(value);
+  if (!byMongoId) {
+    return null;
+  }
+
+  if (!byMongoId.publicId) {
+    await updateAppointmentRecord(byMongoId._id, {
+      publicId: createAppointmentPublicId(),
+    });
+    return fetchAppointmentById(byMongoId._id);
+  }
+
+  return byMongoId;
 }
 
 // Validate patient
@@ -338,7 +377,7 @@ async function getAllAppointments(query) {
 
 // Get appointment by ID
 async function getAppointmentById(appointmentId) {
-  const appointment = await fetchAppointmentById(appointmentId);
+  const appointment = await resolveAppointmentByIdentifier(appointmentId);
 
   if (!appointment) {
     throw new ApiError(404, "Appointment not found");
@@ -361,6 +400,16 @@ async function updateAppointmentById(
   data,
   currentUserId
 ) {
+  const resolvedAppointment = await resolveAppointmentByIdentifier(
+    appointmentId
+  );
+
+  if (!resolvedAppointment) {
+    throw new ApiError(404, "Appointment not found");
+  }
+
+  const appointmentRecordId = resolvedAppointment._id;
+
   const allowedFields = [
     "patientId",
     "doctorId",
@@ -415,7 +464,7 @@ async function updateAppointmentById(
   try {
     await session.withTransaction(async () => {
       const existingAppointment = await findAppointmentDocument(
-        appointmentId,
+        appointmentRecordId,
         session
       );
 
@@ -451,7 +500,7 @@ async function updateAppointmentById(
           updateData.appointmentDateTime ??
           existingAppointment.appointmentDateTime,
         reservesSlot: existingAppointment.reservesSlot,
-        excludeAppointmentId: appointmentId,
+        excludeAppointmentId: appointmentRecordId,
         session,
       });
 
@@ -470,7 +519,7 @@ async function updateAppointmentById(
       updateData.updatedBy = currentUserId;
 
       updatedAppointment = await updateAppointmentRecord(
-        appointmentId,
+        appointmentRecordId,
         updateData,
         session
       );
@@ -498,8 +547,18 @@ async function changeAppointmentStatus(
     throw new ApiError(400, "Invalid appointment status");
   }
 
-  const appointment = await findAppointmentDocument(
+  const resolvedAppointment = await resolveAppointmentByIdentifier(
     appointmentId
+  );
+
+  if (!resolvedAppointment) {
+    throw new ApiError(404, "Appointment not found");
+  }
+
+  const appointmentRecordId = resolvedAppointment._id;
+
+  const appointment = await findAppointmentDocument(
+    appointmentRecordId
   );
 
   if (!appointment) {
@@ -510,14 +569,14 @@ async function changeAppointmentStatus(
     doctorId: appointment.doctorId,
     appointmentDateTime: appointment.appointmentDateTime,
     reservesSlot: shouldReserveSlot(appointmentStatus),
-    excludeAppointmentId: appointmentId,
+    excludeAppointmentId: appointmentRecordId,
   });
 
   let updatedAppointment;
 
   try {
     updatedAppointment = await updateAppointmentRecord(
-      appointmentId,
+      appointmentRecordId,
       {
         appointmentStatus,
         reservesSlot: shouldReserveSlot(appointmentStatus),
@@ -537,19 +596,22 @@ async function changeAppointmentStatus(
 
 // DELETE APPOINTMENT (SOFT DELETE)
 async function removeAppointment(appointmentId, deletedBy) {
-  const appointment = await findAppointmentDocument(appointmentId);
+  const resolvedAppointment = await resolveAppointmentByIdentifier(
+    appointmentId
+  );
 
-  if (!appointment) {
+  if (!resolvedAppointment) {
     throw new ApiError(404, "Appointment not found");
   }
 
   const deletedAppointment = await deleteAppointmentRecord(
-    appointmentId,
+    resolvedAppointment._id,
     deletedBy
   );
 
   return {
     appointmentId: deletedAppointment._id,
+    publicId: deletedAppointment.publicId,
     deletedAt: deletedAppointment.deletedAt,
   };
 }

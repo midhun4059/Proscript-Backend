@@ -1,4 +1,5 @@
 
+import crypto from "node:crypto";
 import mongoose from "mongoose";
 
 import { ApiError } from "../../utils/apiError.js";
@@ -13,6 +14,7 @@ import {
   findAllPatients,
   countPatients,
   findPatientById,
+  findPatientByPublicId,
   updatePatient,
   replacePatientContacts,
   findPossibleDuplicatePatient,
@@ -25,11 +27,41 @@ import {
   PatientContact,
 } from "./patient.schema.js";
 
-// Validate MongoDB ID
-function validatePatientId(patientId) {
-  if (!mongoose.isValidObjectId(patientId)) {
-    throw new ApiError(400, "Invalid patient ID");
+function createPatientPublicId() {
+  return `pat_${crypto.randomUUID()}`;
+}
+
+// Resolve a URL identifier: opaque publicId first, Mongo _id accepted for
+// backward compatibility. Legacy records are backfilled with a publicId.
+async function resolvePatientByIdentifier(identifier) {
+  const value = typeof identifier === "string" ? identifier.trim() : "";
+
+  if (!value) {
+    return null;
   }
+
+  const byPublicId = await findPatientByPublicId(value);
+  if (byPublicId) {
+    return byPublicId;
+  }
+
+  if (!mongoose.isValidObjectId(value)) {
+    return null;
+  }
+
+  const byMongoId = await findPatientById(value);
+  if (!byMongoId) {
+    return null;
+  }
+
+  if (!byMongoId.publicId) {
+    await updatePatient(byMongoId._id, {
+      publicId: createPatientPublicId(),
+    });
+    return findPatientById(byMongoId._id);
+  }
+
+  return byMongoId;
 }
 
 // Normalize phone number
@@ -143,27 +175,39 @@ async function prepareContacts(patientId, contacts = [], session) {
     let relatedPatient = null;
 
     if (contact.relatedPatientId) {
-      if (!mongoose.isValidObjectId(contact.relatedPatientId)) {
+      const relatedIdentifier =
+        typeof contact.relatedPatientId === "string"
+          ? contact.relatedPatientId.trim()
+          : "";
+
+      if (!relatedIdentifier) {
         throw new ApiError(400, "Invalid related patient ID");
+      }
+
+      const relatedFilter = mongoose.isValidObjectId(relatedIdentifier)
+        ? {
+            $or: [
+              { _id: relatedIdentifier },
+              { publicId: relatedIdentifier },
+            ],
+            isDeleted: false,
+          }
+        : { publicId: relatedIdentifier, isDeleted: false };
+
+      relatedPatient = await Patient.findOne(relatedFilter).session(session);
+
+      if (!relatedPatient) {
+        throw new ApiError(404, "Related patient not found");
       }
 
       if (
         patientId &&
-        contact.relatedPatientId.toString() === patientId.toString()
+        relatedPatient._id.toString() === patientId.toString()
       ) {
         throw new ApiError(
           400,
           "A patient cannot be linked to themselves"
         );
-      }
-
-      relatedPatient = await Patient.findOne({
-        _id: contact.relatedPatientId,
-        isDeleted: false,
-      }).session(session);
-
-      if (!relatedPatient) {
-        throw new ApiError(404, "Related patient not found");
       }
     }
 
@@ -374,9 +418,7 @@ async function getAllPatients(query) {
 
 // GET PATIENT BY ID
 async function getPatientById(patientId) {
-  validatePatientId(patientId);
-
-  const patient = await findPatientById(patientId);
+  const patient = await resolvePatientByIdentifier(patientId);
 
   if (!patient) {
     throw new ApiError(404, "Patient not found");
@@ -388,7 +430,13 @@ async function getPatientById(patientId) {
 // UPDATE PATIENT
 
 async function updatePatientById(patientId, updateData, updatedBy) {
-  validatePatientId(patientId);
+  const resolvedPatient = await resolvePatientByIdentifier(patientId);
+
+  if (!resolvedPatient) {
+    throw new ApiError(404, "Patient not found");
+  }
+
+  const patientRecordId = resolvedPatient._id;
 
   const session = await mongoose.startSession();
 
@@ -397,7 +445,7 @@ async function updatePatientById(patientId, updateData, updatedBy) {
   try {
     await session.withTransaction(async () => {
       const existingPatient = await Patient.findOne({
-        _id: patientId,
+        _id: patientRecordId,
         isDeleted: false,
       }).session(session);
 
@@ -481,13 +529,13 @@ async function updatePatientById(patientId, updateData, updatedBy) {
 
       if (contacts !== undefined) {
         preparedContacts = await prepareContacts(
-          patientId,
+          patientRecordId,
           contacts,
           session
         );
 
         const existingContacts = await PatientContact.find({
-          patientId,
+          patientId: patientRecordId,
         })
           .session(session)
           .lean();
@@ -521,7 +569,7 @@ async function updatePatientById(patientId, updateData, updatedBy) {
         }
 
         await updatePatient(
-          patientId,
+          patientRecordId,
           updateFields,
           session
         );
@@ -530,7 +578,7 @@ async function updatePatientById(patientId, updateData, updatedBy) {
       // Replace contacts only if their actual data changed.
       if (contactsChanged) {
         await replacePatientContacts(
-          patientId,
+          patientRecordId,
           preparedContacts,
           session
         );
@@ -539,7 +587,7 @@ async function updatePatientById(patientId, updateData, updatedBy) {
       changed = true;
     });
 
-    const patient = await findPatientById(patientId);
+    const patient = await findPatientById(patientRecordId);
 
     if (!patient) {
       throw new ApiError(404, "Patient not found");
@@ -563,14 +611,18 @@ async function updatePatientById(patientId, updateData, updatedBy) {
 
 // ACTIVATE / DEACTIVATE PATIENT
 async function changePatientStatus(patientId, isActive, updatedBy) {
-  validatePatientId(patientId);
-
   if (typeof isActive !== "boolean") {
     throw new ApiError(400, "isActive must be a boolean");
   }
 
+  const resolvedPatient = await resolvePatientByIdentifier(patientId);
+
+  if (!resolvedPatient) {
+    throw new ApiError(404, "Patient not found");
+  }
+
   const patient = await updatePatientStatusRecord(
-    patientId,
+    resolvedPatient._id,
     isActive,
     updatedBy
   );
@@ -583,7 +635,13 @@ async function changePatientStatus(patientId, isActive, updatedBy) {
 }
 // DELETE PATIENT (SOFT DELETE)
 async function removePatient(patientId, deletedBy) {
-  validatePatientId(patientId);
+  const resolvedPatient = await resolvePatientByIdentifier(patientId);
+
+  if (!resolvedPatient) {
+    throw new ApiError(404, "Patient not found");
+  }
+
+  const patientRecordId = resolvedPatient._id;
 
   const session = await mongoose.startSession();
 
@@ -592,7 +650,7 @@ async function removePatient(patientId, deletedBy) {
   try {
     await session.withTransaction(async () => {
       const existingPatient = await Patient.findOne({
-        _id: patientId,
+        _id: patientRecordId,
         isDeleted: false,
       }).session(session);
 
@@ -601,17 +659,18 @@ async function removePatient(patientId, deletedBy) {
       }
 
       deletedPatient = await deletePatientRecord(
-        patientId,
+        patientRecordId,
         deletedBy,
         session
       );
 
       // Remove this patient's contact relationships.
-      await deletePatientContacts(patientId, session);
+      await deletePatientContacts(patientRecordId, session);
     });
 
     return {
       patientId: deletedPatient._id,
+      publicId: deletedPatient.publicId,
       patientCode: deletedPatient.patientCode,
       fullName: deletedPatient.fullName,
       deletedAt: deletedPatient.deletedAt,

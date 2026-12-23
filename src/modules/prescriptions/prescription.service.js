@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import mongoose from "mongoose";
 
 import { ApiError } from "../../utils/apiError.js";
@@ -9,7 +10,9 @@ import {
   findAllPrescriptions,
   countPrescriptions,
   findPrescriptionById,
+  findPrescriptionByPublicId,
   findPrescriptionDocumentById,
+  findPrescriptionDocumentByPublicId,
   updatePrescriptionById as updatePrescriptionRecord,
   softDeletePrescription,
   findActivePatient,
@@ -63,6 +66,61 @@ const FOLLOWUP_DUPLICATE_MESSAGE =
 
 function hasOwn(object, key) {
   return Object.prototype.hasOwnProperty.call(object, key);
+}
+
+function createPrescriptionPublicId() {
+  return `prs_${crypto.randomUUID()}`;
+}
+
+// Resolve a URL identifier: opaque publicId first, Mongo _id accepted for
+// backward compatibility. Legacy records are backfilled with a publicId.
+async function resolvePrescriptionByIdentifier(identifier) {
+  const byPublicId = await findPrescriptionByPublicId(identifier);
+
+  if (byPublicId) {
+    return byPublicId;
+  }
+
+  if (!mongoose.isValidObjectId(identifier)) {
+    return null;
+  }
+
+  const byMongoId = await findPrescriptionById(identifier);
+
+  if (!byMongoId) {
+    return null;
+  }
+
+  if (!byMongoId.publicId) {
+    await updatePrescriptionRecord(byMongoId._id, {
+      publicId: createPrescriptionPublicId(),
+    });
+
+    return findPrescriptionById(byMongoId._id);
+  }
+
+  return byMongoId;
+}
+
+// Resolve a URL identifier to the raw document used inside transactions.
+async function resolvePrescriptionDocumentByIdentifier(
+  identifier,
+  session
+) {
+  const byPublicId = await findPrescriptionDocumentByPublicId(
+    identifier,
+    session
+  );
+
+  if (byPublicId) {
+    return byPublicId;
+  }
+
+  if (!mongoose.isValidObjectId(identifier)) {
+    return null;
+  }
+
+  return findPrescriptionDocumentById(identifier, session);
 }
 
 function escapeRegex(value) {
@@ -600,7 +658,7 @@ async function createNewPrescription(data, currentUserId) {
 
   const session = await mongoose.startSession();
 
-  let createdPrescriptionId;
+  let createdPrescriptionIdentifier;
 
   try {
     await session.withTransaction(async () => {
@@ -620,6 +678,7 @@ async function createNewPrescription(data, currentUserId) {
 
       const prescription = await createPrescription(
         {
+          publicId: createPrescriptionPublicId(),
           patientId: data.patientId,
           doctorId: data.doctorId,
           appointmentId: data.appointmentId,
@@ -632,7 +691,8 @@ async function createNewPrescription(data, currentUserId) {
         session
       );
 
-      createdPrescriptionId = prescription._id;
+      createdPrescriptionIdentifier =
+        prescription.publicId || prescription._id;
 
       if (followUpDate) {
         await createActiveFollowUp(
@@ -657,7 +717,7 @@ async function createNewPrescription(data, currentUserId) {
     await session.endSession();
   }
 
-  return getPrescriptionById(createdPrescriptionId);
+  return getPrescriptionById(createdPrescriptionIdentifier);
 }
 
 // --------------------------------------------------
@@ -861,7 +921,8 @@ function stringArraySearchFields() {
 // --------------------------------------------------
 
 async function getPrescriptionById(prescriptionId) {
-  const prescription = await findPrescriptionById(prescriptionId);
+  const prescription =
+    await resolvePrescriptionByIdentifier(prescriptionId);
 
   if (!prescription) {
     throw new ApiError(404, "Prescription not found");
@@ -903,16 +964,23 @@ async function updatePrescriptionById(
 
   try {
     await session.withTransaction(async () => {
-      const existing = await findPrescriptionDocumentById(
-        prescriptionId,
-        session
-      );
+      const existing =
+        await resolvePrescriptionDocumentByIdentifier(
+          prescriptionId,
+          session
+        );
 
       if (!existing) {
         throw new ApiError(404, "Prescription not found");
       }
 
+      const prescriptionMongoId = existing._id;
       const updateData = {};
+
+      // Backfill opaque publicId for legacy records on first write.
+      if (!existing.publicId) {
+        updateData.publicId = createPrescriptionPublicId();
+      }
 
       const finalPatientId = hasPatientId
         ? data.patientId
@@ -1005,7 +1073,7 @@ async function updatePrescriptionById(
       updateData.updatedBy = currentUserId;
 
       await updatePrescriptionRecord(
-        prescriptionId,
+        prescriptionMongoId,
         updateData,
         session
       );
@@ -1018,7 +1086,7 @@ async function updatePrescriptionById(
       // - no active follow-up (including previously deleted) -> create
       const activeFollowUp =
         await findActiveFollowUpDocumentByPrescriptionId(
-          prescriptionId,
+          prescriptionMongoId,
           session
         );
 
@@ -1034,7 +1102,7 @@ async function updatePrescriptionById(
         } else if (!activeFollowUp) {
           await createActiveFollowUp(
             {
-              prescriptionId,
+              prescriptionId: prescriptionMongoId,
               patientId: finalPatientId,
               doctorId: finalDoctorId,
               followUpDate: normalizedFollowUpDate,
@@ -1111,20 +1179,38 @@ async function removePrescription(prescriptionId, currentUserId) {
 
   let deletedAt = null;
   let deletedFollowUps = 0;
+  let deletedPublicId = null;
 
   try {
     await session.withTransaction(async () => {
-      const existing = await findPrescriptionDocumentById(
-        prescriptionId,
-        session
-      );
+      const existing =
+        await resolvePrescriptionDocumentByIdentifier(
+          prescriptionId,
+          session
+        );
 
       if (!existing) {
         throw new ApiError(404, "Prescription not found");
       }
 
+      const prescriptionMongoId = existing._id;
+
+      deletedPublicId = existing.publicId || null;
+
+      // Backfill opaque publicId for legacy records before deleting so the
+      // response exposes the public identifier instead of the Mongo _id.
+      if (!deletedPublicId) {
+        deletedPublicId = createPrescriptionPublicId();
+
+        await updatePrescriptionRecord(
+          prescriptionMongoId,
+          { publicId: deletedPublicId },
+          session
+        );
+      }
+
       const deletedPrescription = await softDeletePrescription(
-        prescriptionId,
+        prescriptionMongoId,
         currentUserId,
         session
       );
@@ -1137,7 +1223,7 @@ async function removePrescription(prescriptionId, currentUserId) {
 
       const followUpResult =
         await softDeleteFollowUpsByPrescriptionId(
-          prescriptionId,
+          prescriptionMongoId,
           currentUserId,
           session
         );
@@ -1149,7 +1235,7 @@ async function removePrescription(prescriptionId, currentUserId) {
   }
 
   return {
-    prescriptionId,
+    publicId: deletedPublicId,
     deletedAt,
     deletedFollowUps,
   };

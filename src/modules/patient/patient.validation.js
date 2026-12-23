@@ -31,8 +31,11 @@ const validateContacts = (contacts) => {
 
   for (const contact of contacts) {
     if (
-      contact.relatedPatientId &&
-      !/^[0-9a-fA-F]{24}$/.test(contact.relatedPatientId)
+      contact.relatedPatientId !== undefined &&
+      contact.relatedPatientId !== null &&
+      contact.relatedPatientId !== "" &&
+      (typeof contact.relatedPatientId !== "string" ||
+        !contact.relatedPatientId.trim())
     ) {
       throw new Error("Invalid related patient ID");
     }
@@ -88,6 +91,15 @@ const validateDiagnosis = (diagnosis) => {
   return true;
 };
 
+// PATIENT ID (opaque publicId; Mongo _id also accepted for backward compat)
+const patientIdValidation = [
+  param("id")
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage("Invalid patient ID"),
+];
+
 const createPatientValidation = [
   body("fullName")
     .trim()
@@ -139,9 +151,7 @@ const createPatientValidation = [
 ];
 
 const updatePatientValidation = [
-  param("id")
-    .isMongoId()
-    .withMessage("Invalid patient ID"),
+  ...patientIdValidation,
 
   body("fullName")
     .optional()
@@ -191,11 +201,7 @@ const updatePatientValidation = [
     .custom(validateContacts),
 ];
 
-const getPatientByIdValidation = [
-  param("id")
-    .isMongoId()
-    .withMessage("Invalid patient ID"),
-];
+const getPatientByIdValidation = patientIdValidation;
 
 const getAllPatientsValidation = [
   query("page")
@@ -225,9 +231,7 @@ query("isActive")
 ];
 
 const updatePatientStatusValidation = [
-  param("id")
-    .isMongoId()
-    .withMessage("Invalid patient ID"),
+  ...patientIdValidation,
 
   body("isActive")
     .exists()
@@ -252,11 +256,7 @@ const updatePatientStatusValidation = [
   }),
 ];
 
-const deletePatientValidation = [
-  param("id")
-    .isMongoId()
-    .withMessage("Invalid patient ID"),
-];
+const deletePatientValidation = patientIdValidation;
 
 export {
   createPatientValidation,

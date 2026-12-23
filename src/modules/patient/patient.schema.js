@@ -1,8 +1,20 @@
 
 import mongoose from "mongoose";
+import crypto from "node:crypto";
 
 const patientSchema = new mongoose.Schema(
   {
+    // Opaque public identifier used in URLs/API routes (do not expose Mongo _id).
+    // Generated in the pre-validate hook so Mongoose does not mint a throwaway
+    // default value when hydrating legacy documents that lack a publicId.
+    publicId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      index: true,
+      trim: true,
+    },
+
     patientCode: {
       type: String,
       required: true,
@@ -93,6 +105,12 @@ const patientSchema = new mongoose.Schema(
     versionKey: false,
   }
 );
+
+patientSchema.pre("validate", function ensurePublicId() {
+  if (!this.publicId) {
+    this.publicId = `pat_${crypto.randomUUID()}`;
+  }
+});
 
 // Age is calculated from DOB whenever DOB is available.
 patientSchema.virtual("calculatedAge").get(function () {

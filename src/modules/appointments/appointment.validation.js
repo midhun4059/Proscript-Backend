@@ -15,9 +15,12 @@ const validAppointmentStatuses = [
   "Rescheduled",
 ];
 
+// APPOINTMENT ID (opaque publicId; Mongo _id also accepted for backward compat)
 const appointmentIdValidation = [
   param("id")
-    .isMongoId()
+    .isString()
+    .trim()
+    .notEmpty()
     .withMessage("Invalid appointment ID"),
 ];
 

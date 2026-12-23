@@ -24,11 +24,11 @@ function findAllAppointments({
   return Appointment.find(filter)
     .populate(
       "patientId",
-      "patientCode fullName age gender phoneNumber"
+      "publicId patientCode fullName age gender phoneNumber"
     )
     .populate({
       path: "doctorId",
-      select: "registrationNumber qualification specialization userId",
+      select: "publicId registrationNumber qualification specialization userId",
       populate: {
         path: "userId",
         select: "fullName email isActive",
@@ -55,11 +55,38 @@ function findAppointmentById(appointmentId) {
   })
     .populate(
       "patientId",
-      "patientCode fullName age gender phoneNumber"
+      "publicId patientCode fullName age gender phoneNumber"
     )
     .populate({
       path: "doctorId",
-      select: "registrationNumber qualification specialization userId",
+      select: "publicId registrationNumber qualification specialization userId",
+      populate: {
+        path: "userId",
+        select: "fullName email isActive",
+      },
+    })
+    .populate("createdBy", "fullName email")
+    .populate("updatedBy", "fullName email")
+    .lean();
+}
+
+// Find appointment by opaque public ID
+function findAppointmentByPublicId(publicId) {
+  if (!publicId) {
+    return null;
+  }
+
+  return Appointment.findOne({
+    publicId,
+    isDeleted: { $ne: true },
+  })
+    .populate(
+      "patientId",
+      "publicId patientCode fullName age gender phoneNumber"
+    )
+    .populate({
+      path: "doctorId",
+      select: "publicId registrationNumber qualification specialization userId",
       populate: {
         path: "userId",
         select: "fullName email isActive",
@@ -281,6 +308,7 @@ export {
   findAllAppointments,
   countAppointments,
   findAppointmentById,
+  findAppointmentByPublicId,
   findActivePatient,
   findActiveDoctor,
   countPatientAppointments,

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import crypto from "node:crypto";
 
 const prescriptionStatuses = ["draft", "finalized"];
 
@@ -77,6 +78,17 @@ const prescriptionSupplementSchema = new mongoose.Schema({
 
 const prescriptionSchema = new mongoose.Schema(
   {
+    // Opaque public identifier used in URLs/API routes (do not expose Mongo _id).
+    // Generated in the pre-validate hook so Mongoose does not mint a throwaway
+    // default value when hydrating legacy documents that lack a publicId.
+    publicId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      index: true,
+      trim: true,
+    },
+
     patientId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Patient",
@@ -179,6 +191,12 @@ const prescriptionSchema = new mongoose.Schema(
     versionKey: false,
   }
 );
+
+prescriptionSchema.pre("validate", function ensurePublicId() {
+  if (!this.publicId) {
+    this.publicId = `prs_${crypto.randomUUID()}`;
+  }
+});
 
 // Prescription listing/filtering indexes.
 prescriptionSchema.index({ patientId: 1, isDeleted: 1, createdAt: -1 });
