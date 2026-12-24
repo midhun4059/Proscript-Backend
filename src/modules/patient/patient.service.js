@@ -681,6 +681,7 @@ async function removePatient(patientId, deletedBy) {
 }
 
 export {
+  resolvePatientByIdentifier,
   createNewPatient,
   getAllPatients,
   getPatientById,

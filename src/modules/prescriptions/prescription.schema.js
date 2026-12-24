@@ -76,6 +76,27 @@ const prescriptionSupplementSchema = new mongoose.Schema({
   },
 });
 
+// Snapshot of stock quantities deducted for this prescription. Used to adjust
+// stock when a finalized prescription is edited, downgraded or deleted.
+const prescriptionStockDeductionSchema = new mongoose.Schema(
+  {
+    stockItemId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "StockItem",
+      required: true,
+    },
+
+    quantity: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+  },
+  {
+    _id: false,
+  }
+);
+
 const prescriptionSchema = new mongoose.Schema(
   {
     // Opaque public identifier used in URLs/API routes (do not expose Mongo _id).
@@ -152,6 +173,11 @@ const prescriptionSchema = new mongoose.Schema(
       default: [],
     },
 
+    stockDeductions: {
+      type: [prescriptionStockDeductionSchema],
+      default: [],
+    },
+
     prescriptionStatus: {
       type: String,
       enum: prescriptionStatuses,
@@ -218,4 +244,5 @@ export {
   prescriptionStatuses,
   prescriptionMedicationSchema,
   prescriptionSupplementSchema,
+  prescriptionStockDeductionSchema,
 };

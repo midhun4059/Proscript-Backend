@@ -3,6 +3,8 @@ import { body, param, query } from "express-validator";
 import { prescriptionStatuses } from "./prescription.schema.js";
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
+const PATIENT_PUBLIC_ID_PATTERN =
+  /^pat_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PRESCRIPTION_PUBLIC_ID_PATTERN =
   /^prs_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -486,6 +488,25 @@ const prescriptionIdValidation = [
     .custom(prescriptionIdInput),
 ];
 
+// PATIENT ID for prescription history (opaque patient publicId or legacy _id)
+const prescriptionHistoryValidation = [
+  param("patientId")
+    .isString()
+    .withMessage("Invalid patient ID")
+    .bail()
+    .trim()
+    .custom((value) => {
+      if (
+        !PATIENT_PUBLIC_ID_PATTERN.test(value) &&
+        !OBJECT_ID_PATTERN.test(value)
+      ) {
+        throw new Error("Invalid patient ID");
+      }
+
+      return true;
+    }),
+];
+
 const updatePrescriptionValidation = [
   ...prescriptionIdValidation,
 
@@ -611,4 +632,5 @@ export {
   prescriptionIdValidation,
   deletePrescriptionValidation,
   getAllPrescriptionsValidation,
+  prescriptionHistoryValidation,
 };

@@ -1,6 +1,7 @@
 import {
   createNewPrescription,
   getAllPrescriptions,
+  getPatientPrescriptionHistory,
   getPrescriptionById,
   updatePrescriptionById,
   removePrescription,
@@ -32,6 +33,20 @@ async function getAllPrescriptionsController(request, response) {
     response,
     "Prescriptions retrieved successfully",
     result,
+    HTTP_STATUS.OK
+  );
+}
+
+// GET PATIENT PRESCRIPTION HISTORY
+async function getPrescriptionHistoryController(request, response) {
+  const history = await getPatientPrescriptionHistory(
+    request.params.patientId
+  );
+
+  return sendSuccess(
+    response,
+    "Prescription history fetched successfully",
+    history,
     HTTP_STATUS.OK
   );
 }
@@ -84,6 +99,7 @@ async function deletePrescriptionController(request, response) {
 export {
   createPrescriptionController,
   getAllPrescriptionsController,
+  getPrescriptionHistoryController,
   getPrescriptionByIdController,
   updatePrescriptionController,
   deletePrescriptionController,

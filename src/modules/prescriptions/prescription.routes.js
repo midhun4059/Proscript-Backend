@@ -3,6 +3,7 @@ import { Router } from "express";
 import {
   createPrescriptionController,
   getAllPrescriptionsController,
+  getPrescriptionHistoryController,
   getPrescriptionByIdController,
   updatePrescriptionController,
   deletePrescriptionController,
@@ -16,6 +17,7 @@ import {
   prescriptionIdValidation,
   deletePrescriptionValidation,
   getAllPrescriptionsValidation,
+  prescriptionHistoryValidation,
 } from "./prescription.validation.js";
 
 import { authenticate } from "../../middleware/authenticate.js";
@@ -75,6 +77,16 @@ router.get(
   getAllPrescriptionsValidation,
   validateRequest,
   asyncHandler(getAllPrescriptionsController)
+);
+
+// GET PATIENT PRESCRIPTION HISTORY
+router.get(
+  "/patient/:patientId/history",
+  authorizeRoles(...ALLOWED_ROLES),
+  requirePermission(PRESCRIPTION_MODULE_KEY, VIEW_COMPONENT_KEY),
+  prescriptionHistoryValidation,
+  validateRequest,
+  asyncHandler(getPrescriptionHistoryController)
 );
 
 // GET PRESCRIPTION BY ID

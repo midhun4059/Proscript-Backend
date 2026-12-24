@@ -46,6 +46,19 @@ function countPrescriptions(filter) {
   return Prescription.countDocuments(filter);
 }
 
+// Lightweight fields for the prescription history sidebar of a patient.
+// Uses the existing { patientId, isDeleted, createdAt } compound index:
+// equality on patientId + isDeleted gives the createdAt sort directly.
+function findPrescriptionHistoryByPatientId(patientId) {
+  return Prescription.find({
+    patientId,
+    isDeleted: false,
+  })
+    .select("publicId createdAt -_id")
+    .sort({ createdAt: -1 })
+    .lean();
+}
+
 // Detailed prescription lookup with medicine details populated.
 function populateDetailedPrescription(query) {
   return query
@@ -260,6 +273,7 @@ export {
   createPrescription,
   findAllPrescriptions,
   countPrescriptions,
+  findPrescriptionHistoryByPatientId,
   findPrescriptionById,
   findPrescriptionByPublicId,
   findPrescriptionDocumentById,

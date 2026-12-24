@@ -12,6 +12,7 @@ import {
   updateStockItem,
   updateStockItemStatus,
 } from "./stock-item.repository.js";
+import { getStockBatchQuantityTotals } from "../stock-batches/stock-batch.repository.js";
 
 
 // Normalize item name for duplicate checking.
@@ -47,6 +48,39 @@ function handleDuplicateError(error) {
   }
 
   throw error;
+}
+
+
+// Attach derived batch totals to stock item responses.
+// Totals are never stored on StockItem; StockBatch remains the source of truth.
+async function attachStockItemQuantities(stockItems) {
+  const itemList = stockItems.map((stockItem) =>
+    typeof stockItem.toObject === "function"
+      ? stockItem.toObject()
+      : stockItem
+  );
+
+  if (itemList.length === 0) {
+    return [];
+  }
+
+  const totals = await getStockBatchQuantityTotals(
+    itemList.map((item) => item._id)
+  );
+
+  const totalsByItemId = new Map(
+    totals.map((total) => [String(total._id), total])
+  );
+
+  return itemList.map((item) => {
+    const itemTotals = totalsByItemId.get(String(item._id));
+
+    return {
+      ...item,
+      totalQuantityPurchased: itemTotals?.totalQuantityPurchased ?? 0,
+      totalQuantityAvailable: itemTotals?.totalQuantityAvailable ?? 0,
+    };
+  });
 }
 
 
@@ -89,7 +123,10 @@ async function createNewStockItem(data) {
   };
 
   try {
-    return await createStockItem(stockItemData);
+    const stockItem = await createStockItem(stockItemData);
+    const [createdItem] = await attachStockItemQuantities([stockItem]);
+
+    return createdItem;
   } catch (error) {
     handleDuplicateError(error);
   }
@@ -146,7 +183,7 @@ async function getAllStockItems(query) {
   ]);
 
   return {
-    stockItems,
+    stockItems: await attachStockItemQuantities(stockItems),
     pagination: {
       totalItems,
       currentPage: page,
@@ -167,7 +204,9 @@ async function getStockItemById(stockItemId) {
     throw new ApiError(404, "Stock item not found");
   }
 
-  return stockItem;
+  const [itemWithQuantities] = await attachStockItemQuantities([stockItem]);
+
+  return itemWithQuantities;
 }
 
 
@@ -253,7 +292,10 @@ async function updateStockItemById(stockItemId, data) {
   }
 
   try {
-    return await updateStockItem(stockItemId, updateData);
+    const updatedItem = await updateStockItem(stockItemId, updateData);
+    const [itemWithQuantities] = await attachStockItemQuantities([updatedItem]);
+
+    return itemWithQuantities;
   } catch (error) {
     handleDuplicateError(error);
   }
@@ -287,7 +329,10 @@ async function changeStockItemStatus(stockItemId, isActive) {
     and Medicine modules.
   */
 
-  return updateStockItemStatus(stockItemId, isActive);
+  const updatedItem = await updateStockItemStatus(stockItemId, isActive);
+  const [itemWithQuantities] = await attachStockItemQuantities([updatedItem]);
+
+  return itemWithQuantities;
 }
 
 

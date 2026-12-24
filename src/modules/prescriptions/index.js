@@ -16,6 +16,7 @@ export {
   createPrescription,
   findAllPrescriptions,
   countPrescriptions,
+  findPrescriptionHistoryByPatientId,
   findPrescriptionById,
 } from "./prescription.repository.js";
 
@@ -23,6 +24,7 @@ export {
 export {
   createNewPrescription,
   getAllPrescriptions,
+  getPatientPrescriptionHistory,
   getPrescriptionById,
   updatePrescriptionById,
   removePrescription,

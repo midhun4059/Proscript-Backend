@@ -1,3 +1,5 @@
+import mongoose from "mongoose";
+
 import { StockBatch } from "./stock-batch.schema.js";
 import { StockItem } from "../stock-item/stock-item.schema.js";
 
@@ -45,6 +47,34 @@ async function countStockBatches(filter) {
 }
 
 
+// Sum stored batch quantities per stock item.
+// Stock items do not persist totals; available stock is derived from batches.
+async function getStockBatchQuantityTotals(stockItemIds) {
+  if (stockItemIds.length === 0) {
+    return [];
+  }
+
+  return StockBatch.aggregate([
+    {
+      $match: {
+        stockItemId: {
+          $in: stockItemIds.map(
+            (stockItemId) => new mongoose.Types.ObjectId(stockItemId)
+          ),
+        },
+      },
+    },
+    {
+      $group: {
+        _id: "$stockItemId",
+        totalQuantityPurchased: { $sum: "$quantityPurchased" },
+        totalQuantityAvailable: { $sum: "$quantityAvailable" },
+      },
+    },
+  ]);
+}
+
+
 // Get StockBatch by ID.
 async function findStockBatchById(stockBatchId) {
   return StockBatch.findById(stockBatchId)
@@ -80,6 +110,7 @@ export {
   createStockBatch,
   findAllStockBatches,
   countStockBatches,
+  getStockBatchQuantityTotals,
   findStockBatchById,
   updateStockBatch,
 };

@@ -134,14 +134,16 @@ async function prepareMedicineData(data) {
 
   if (preparedData.isAvailableInClinic === true) {
     await validateMedicineStockItem(preparedData.stockItemId);
-  } else {
-    // Do not retain a medicine stock link when clinic availability is false.
-    preparedData.stockItemId = null;
-  }
 
-  if (preparedData.consumables !== undefined) {
-    await validateConsumables(preparedData.consumables);
+    if (preparedData.consumables !== undefined) {
+      await validateConsumables(preparedData.consumables);
+    } else {
+      preparedData.consumables = [];
+    }
   } else {
+    // Do not retain a medicine stock link or consumables when clinic
+    // availability is false.
+    preparedData.stockItemId = null;
     preparedData.consumables = [];
   }
 
@@ -234,20 +236,23 @@ async function updateMedicine(medicineId, updateData) {
   const finalIsAvailableInClinic =
     changes.isAvailableInClinic ?? existingMedicine.isAvailableInClinic;
 
-const finalStockItemId =
-  Object.prototype.hasOwnProperty.call(changes, "stockItemId")
+  const finalStockItemId = Object.prototype.hasOwnProperty.call(
+    changes,
+    "stockItemId"
+  )
     ? changes.stockItemId
     : existingMedicine.stockItemId;
 
   if (finalIsAvailableInClinic === true) {
     await validateMedicineStockItem(finalStockItemId);
     changes.stockItemId = finalStockItemId;
+
+    if (changes.consumables !== undefined) {
+      await validateConsumables(changes.consumables);
+    }
   } else {
     changes.stockItemId = null;
-  }
-
-  if (changes.consumables !== undefined) {
-    await validateConsumables(changes.consumables);
+    changes.consumables = [];
   }
 
   // Detect whether the supplied values actually change anything.
@@ -257,7 +262,7 @@ const finalStockItemId =
     const oldValue = existingMedicine[field];
 
     if (field === "consumables") {
-      const oldConsumables = oldValue.map((item) => ({
+      const oldConsumables = (oldValue ?? []).map((item) => ({
         stockItemId: String(item.stockItemId),
         quantityPerAdministration: item.quantityPerAdministration,
       }));

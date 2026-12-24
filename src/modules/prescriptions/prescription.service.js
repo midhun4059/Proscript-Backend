@@ -4,11 +4,18 @@ import mongoose from "mongoose";
 import { ApiError } from "../../utils/apiError.js";
 
 import { prescriptionStatuses } from "./prescription.schema.js";
+import { resolvePatientByIdentifier } from "../patient/patient.service.js";
+import {
+  deductPrescriptionStock,
+  syncPrescriptionStock,
+  restorePrescriptionStock,
+} from "../stock/stock-deduction/stock-deduction.service.js";
 
 import {
   createPrescription,
   findAllPrescriptions,
   countPrescriptions,
+  findPrescriptionHistoryByPatientId,
   findPrescriptionById,
   findPrescriptionByPublicId,
   findPrescriptionDocumentById,
@@ -70,6 +77,31 @@ function hasOwn(object, key) {
 
 function createPrescriptionPublicId() {
   return `prs_${crypto.randomUUID()}`;
+}
+
+// Read the stock deduction snapshot stored on a prescription document.
+function normalizeStoredStockDeductions(snapshot) {
+  if (!Array.isArray(snapshot)) return [];
+
+  return snapshot
+    .map((entry) => {
+      const stockItemId = entry?.stockItemId;
+      const quantity = Number(entry?.quantity);
+
+      if (
+        !stockItemId ||
+        !Number.isFinite(quantity) ||
+        quantity <= 0
+      ) {
+        return null;
+      }
+
+      return {
+        stockItemId: String(stockItemId),
+        quantity,
+      };
+    })
+    .filter(Boolean);
 }
 
 // Resolve a URL identifier: opaque publicId first, Mongo _id accepted for
@@ -676,6 +708,16 @@ async function createNewPrescription(data, currentUserId) {
         session
       );
 
+      // Finalized prescriptions consume clinic medicine and linked consumable
+      // stock immediately. Draft prescriptions do not deduct stock yet.
+      const stockDeductions =
+        prescriptionStatus === "finalized"
+          ? await deductPrescriptionStock(
+              [...medications, ...supplements],
+              session
+            )
+          : [];
+
       const prescription = await createPrescription(
         {
           publicId: createPrescriptionPublicId(),
@@ -685,6 +727,7 @@ async function createNewPrescription(data, currentUserId) {
           ...normalizedArrays,
           medications,
           supplements,
+          stockDeductions,
           prescriptionStatus,
           createdBy: currentUserId,
         },
@@ -917,6 +960,30 @@ function stringArraySearchFields() {
 }
 
 // --------------------------------------------------
+// GET PATIENT PRESCRIPTION HISTORY
+// --------------------------------------------------
+
+// Lightweight history list for the sidebar: only the prescription publicId
+// and its visit date (stored prescription date = createdAt) are returned.
+async function getPatientPrescriptionHistory(patientId) {
+  // Accepts the patient publicId (pat_...) or legacy Mongo _id.
+  const patient = await resolvePatientByIdentifier(patientId);
+
+  if (!patient) {
+    throw new ApiError(404, "Patient not found");
+  }
+
+  const prescriptions = await findPrescriptionHistoryByPatientId(
+    patient._id
+  );
+
+  return prescriptions.map((prescription) => ({
+    publicId: prescription.publicId,
+    date: prescription.createdAt,
+  }));
+}
+
+// --------------------------------------------------
 // GET PRESCRIPTION BY ID
 // --------------------------------------------------
 
@@ -1070,6 +1137,37 @@ async function updatePrescriptionById(
         updateData.prescriptionStatus = data.prescriptionStatus;
       }
 
+      // Keep stock aligned with finalized prescriptions:
+      // - draft -> finalized deducts the full requirement
+      // - finalized edits adjust only the difference from the previous snapshot
+      // - finalized -> draft restores the deducted quantities
+      const finalPrescriptionStatus = hasOwn(data, "prescriptionStatus")
+        ? data.prescriptionStatus
+        : existing.prescriptionStatus;
+
+      const previousStockDeductions = normalizeStoredStockDeductions(
+        existing.stockDeductions
+      );
+
+      const stockRelevantChange =
+        hasMedications ||
+        hasSupplements ||
+        (hasOwn(data, "prescriptionStatus") &&
+          data.prescriptionStatus !== existing.prescriptionStatus);
+
+      if (stockRelevantChange) {
+        if (finalPrescriptionStatus === "finalized") {
+          updateData.stockDeductions = await syncPrescriptionStock(
+            previousStockDeductions,
+            [...finalMedications, ...finalSupplements],
+            session
+          );
+        } else if (previousStockDeductions.length > 0) {
+          await restorePrescriptionStock(previousStockDeductions, session);
+          updateData.stockDeductions = [];
+        }
+      }
+
       updateData.updatedBy = currentUserId;
 
       await updatePrescriptionRecord(
@@ -1209,6 +1307,20 @@ async function removePrescription(prescriptionId, currentUserId) {
         );
       }
 
+      // Restore deducted stock before soft-deleting the prescription.
+      const previousStockDeductions = normalizeStoredStockDeductions(
+        existing.stockDeductions
+      );
+
+      if (previousStockDeductions.length > 0) {
+        await restorePrescriptionStock(previousStockDeductions, session);
+        await updatePrescriptionRecord(
+          prescriptionMongoId,
+          { stockDeductions: [] },
+          session
+        );
+      }
+
       const deletedPrescription = await softDeletePrescription(
         prescriptionMongoId,
         currentUserId,
@@ -1242,6 +1354,7 @@ async function removePrescription(prescriptionId, currentUserId) {
 }
 
 export {
+  getPatientPrescriptionHistory,
   createNewPrescription,
   getAllPrescriptions,
   getPrescriptionById,
